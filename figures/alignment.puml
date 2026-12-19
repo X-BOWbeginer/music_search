@@ -1,0 +1,86 @@
+@startuml alignment
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam dpi 180
+skinparam legend {
+  BorderColor transparent
+  BackgroundColor #FFFFFF
+  FontName Segoe UI
+  FontSize 15
+  FontColor #FFFFFF
+}
+
+' The path starts at (query 0, reference 30) and ends at (24, 54).
+' The three (1,2) steps are balanced by three (2,1) steps.
+!function $match($i)
+  !local $j = 30 + $i
+  !if $i >= 4 && $i < 6
+    !return $j + 1
+  !elseif $i >= 6 && $i < 8
+    !return $j + 2
+  !elseif $i >= 8 && $i < 16
+    !return $j + 3
+  !elseif $i >= 16 && $i < 19
+    !return $j + 2
+  !elseif $i >= 19 && $i < 22
+    !return $j + 1
+  !endif
+  !return $j
+!endfunction
+
+!function $reference()
+  !local $r = "|<color:#44637A><b>Query  |"
+  !local $j = 27
+  !while $j <= 57
+    !if $j == 30 || $j == 54
+      !local $r = $r + "<color:#A65316><b>" + $j + "|"
+    !elseif $j == 35 || $j == 40 || $j == 45 || $j == 50
+      !local $r = $r + "<color:#44637A><b>" + $j + "|"
+    !else
+      !local $r = $r + " |"
+    !endif
+    !local $j = $j + 1
+  !endwhile
+  !return $r
+!endfunction
+
+!function $row($i)
+  !local $r = "|<color:#44637A><b>" + $i + "|"
+  !if $i != 5 * ($i / 5) && $i != 24
+    !local $r = "| |"
+  !endif
+  !local $m = $match($i)
+  !local $j = 27
+  !while $j <= 57
+    !local $c = "#F0F4F8"
+    !if $j < 30 || $j > 54
+      !local $c = "#DEE6EE"
+    !endif
+    !if $j == $i + 30
+      !local $c = "#8295C6"
+    !endif
+    !if $j == $m || ($j == $m - 1 && ($i == 4 || $i == 6 || $i == 8))
+      !local $c = "#10877E"
+      !if $i == 0 || $i == 24
+        !local $c = "#E68035"
+      !endif
+    !endif
+    !local $r = $r + "<" + $c + "><color:" + $c + ">00 |"
+    !local $j = $j + 1
+  !endwhile
+  !return $r
+!endfunction
+
+legend
+<color:#173751><size:20><b>Reference frame</b></size></color>      <color:#44637A><size:16>Each cell compares two 200 ms frames</size></color>
+
+$reference()
+!$frame = 0
+!while $frame < 25
+$row($frame)
+!$frame = $frame + 1
+!endwhile
+
+<color:#10877E>■</color> <color:#173751>DTW path</color>       <color:#8295C6>■</color> <color:#173751>Fixed speed where paths differ</color>       <color:#E68035>■</color> <color:#173751>First and last match</color>
+endlegend
+@enduml

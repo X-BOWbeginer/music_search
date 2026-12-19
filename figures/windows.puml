@@ -1,0 +1,61 @@
+@startuml windows
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam dpi 180
+skinparam legend {
+  BorderColor transparent
+  BackgroundColor #FFFFFF
+  FontName Segoe UI
+  FontSize 22
+  FontColor #FFFFFF
+}
+
+' Each column represents 200 ms. Column 22 starts at 7.4 s and ends at 7.6 s.
+!function $axis()
+  !local $r = "|<color:#44637A><size:19><b>Window  |"
+  !local $i = 0
+  !while $i < 45
+    !if $i == 5 * ($i / 5) + 2
+      !local $ink = "#44637A"
+      !if $i == 22
+        !local $ink = "#A65316"
+      !endif
+      !local $r = $r + "<color:" + $ink + "><font:Arial Narrow><size:16><b>" + (3 + $i / 5) + ".5|"
+    !else
+      !local $r = $r + " |"
+    !endif
+    !local $i = $i + 1
+  !endwhile
+  !return $r + "<color:#44637A><size:19><b>   Local time|"
+!endfunction
+
+!function $window($start)
+  !local $r = "|<color:#173751><b>" + $start + "–" + ($start + 5) + " s  |"
+  !local $i = 0
+  !while $i < 45
+    !local $c = "#F0F4F8"
+    !if $i >= 5 * ($start - 3) && $i < 5 * ($start + 2)
+      !local $c = "#5AADA4"
+    !endif
+    !if $i == 22
+      !local $c = "#E68035"
+    !endif
+    !local $r = $r + "<" + $c + "><color:" + $c + "><font:Arial Narrow><size:16><b>00.0|"
+    !local $i = $i + 1
+  !endwhile
+  !return $r + "<color:#173751>    " + (7 - $start) + ".5 s|"
+!endfunction
+
+legend
+<color:#173751><size:27><b>Recording time in seconds</b></size></color>
+
+$axis()
+$window(3)
+$window(4)
+$window(5)
+$window(6)
+$window(7)
+
+<color:#5AADA4>■</color> <color:#173751>Five-second context</color>        <color:#E68035>■</color> <color:#173751>Same 200 ms frame in every window</color>
+endlegend
+@enduml

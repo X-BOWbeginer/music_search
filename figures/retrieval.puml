@@ -1,0 +1,38 @@
+@startuml retrieval
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Segoe UI
+skinparam defaultFontSize 17
+skinparam defaultFontColor #173751
+skinparam defaultTextAlignment center
+skinparam shadowing false
+skinparam roundCorner 14
+skinparam rectangleBorderThickness 1.3
+skinparam rectangleBorderColor #ABBECE
+skinparam rectangleBackgroundColor #F2F6FA
+skinparam arrowColor #58728A
+skinparam arrowThickness 1.5
+skinparam nodesep 48
+skinparam ranksep 25
+skinparam padding 10
+skinparam dpi 180
+
+rectangle "<color:#096760><b>OFFLINE    /    Recording</b></color>\n5 s windows starting every 1 s" as Record #E4F5F1;line:31958B
+rectangle "<color:#3F55A2><b>ONLINE    /    Listener</b></color>\nOne 5 s audio query" as Query #EEF1FF;line:7587CB
+
+rectangle "<b>MERT layer 9</b>\n25 frames per window\nZ-score and L2 normalization" as EncodeTrack
+rectangle "<b>MERT layer 9</b>\n25 frames for the query\nZ-score and L2 normalization" as EncodeQuery
+
+rectangle "<b>Combine overlapping windows</b>\nAverage at each timestamp and normalize\nStore one sequence per recording" as Store #E4F5F1;line:31958B
+rectangle "<b>Keep all 25 frames in order</b>\nEach frame represents 200 ms\nof the listener’s performance" as Sequence #EEF1FF;line:7587CB
+
+rectangle "<b>Subsequence DTW</b>\nAlign the full query to a passage in each recording" as Align #173751;line:173751;text:FFFFFF
+rectangle "<b>Ranked songs and playback intervals</b>\nEach alignment gives a score, a start time and an end time" as Results #FFF2E3;line:CD8040
+
+Record -down-> EncodeTrack
+Query -down-> EncodeQuery
+EncodeTrack -down-> Store
+EncodeQuery -down-> Sequence
+Store -down-> Align
+Sequence -down-> Align
+Align -down-> Results
+@enduml
