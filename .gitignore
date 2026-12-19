@@ -7,3 +7,5 @@ data/
 .cache/
 *.tmp
 .pytest_cache/
+
+/build/
