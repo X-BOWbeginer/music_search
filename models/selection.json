@@ -1,0 +1,36 @@
+{
+  "seed": 42,
+  "baseline": {
+    "val_mrr": 0.2879761113212678,
+    "val_r1": 0.19333333333333333,
+    "val_r10": 0.48
+  },
+  "selected": "residual",
+  "validation": {
+    "triplet": {
+      "epoch": 8,
+      "val_mrr": 0.3146996926348088,
+      "val_r1": 0.21666666666666667,
+      "val_r10": 0.49666666666666665
+    },
+    "contrastive": {
+      "epoch": 7,
+      "val_mrr": 0.315547240042455,
+      "val_r1": 0.22,
+      "val_r10": 0.5066666666666667
+    },
+    "residual": {
+      "epoch": 8,
+      "val_mrr": 0.40164108059929987,
+      "val_r1": 0.32,
+      "val_r10": 0.57
+    }
+  },
+  "clean_recordings": 1165,
+  "clean_works": 50,
+  "full_recordings": 2400,
+  "full_works": 116,
+  "seconds": 279.280999999959,
+  "device": "NVIDIA GeForce RTX 4060 Ti",
+  "peak_torch_mib": 1024.1393966674805
+}

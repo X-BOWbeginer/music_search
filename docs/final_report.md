@@ -68,7 +68,7 @@ For each five-second input at 24 kHz, we take 375 layer-9 vectors and average co
 
 We first asked whether a handful of coordinates consistently tracked the same work across performances. Some did correlate across versions, but a random subset drawn from the same layers was competitive with the selected subset. The revealing control was to keep that random subset fixed and remove standardization. Retrieval deteriorated. This led us to examine how we compared vectors before discarding any coordinates.
 
-A coordinate with a large positive value in nearly every song contributes to the dot product even for unrelated frames. A coordinate with unusually large variation can also dominate the comparison. We estimate a mean $\mu_d$ and standard deviation $\sigma_d$ for each coordinate $d$ over frames from the Covers80 development recordings. For each frame $x$, we compute its coordinate-wise Z-scores and then normalize the vector to unit length.
+A coordinate with a large positive value in nearly every song contributes to the dot product even for unrelated frames. A coordinate with unusually large variation can also dominate the comparison. We estimate a mean $\mu_d$ and standard deviation $\sigma_d$ for each coordinate $d$ over a fixed collection of frames. Our original system used the Covers80 development recordings. The transfer benchmark in Section 8 fits both systems' statistics on the same SHS training recordings. For each frame $x$, we compute its coordinate-wise Z-scores and then normalize the vector to unit length.
 
 $$
 z_d = \frac{x_d-\mu_d}{\sigma_d},
@@ -119,3 +119,59 @@ The winning path gives a playback interval at 200 ms resolution. In Figure 4, th
 *Figure 4. Illustrative alignment. Time runs down the rows for the query and across the columns for the recording. Both phrases last five seconds, yet the notes in the middle occur at different times.*
 
 The proposed interval gives the listener a way to check a result immediately. Our cross-version labels identify performances of the same work, but they do not specify which passages correspond. Verifying that the returned interval contains the remembered melody requires passage-level annotations. Song retrieval and passage localization therefore remain separate evaluation questions.
+
+## 7. Learning from alternate performances
+
+Standardization gives every coordinate a comparable scale. Does a one-standard-deviation change carry the same musical information in every coordinate? To test this, we froze MERT and trained a transformation shared by both sides of the search. It acts on the 25 query frames and on each fused reference frame. After the transformation we restore unit length and run the same DTW search.
+
+Each training example starts with five seconds from one performance and a full recording of another performance of the same work. The model searches the second recording for the strongest match. It also scores 23 other works in the same batch. We reward a higher score for the correct work. This uses the work labels alone. If a singer omits the verse heard in the query, even the best match in the correct recording can be misleading.
+
+We tried three ways to learn the transformation.
+
+* **Triplet** learns one positive multiplier per coordinate. It asks the correct recording to beat the strongest incorrect match by a margin of 0.1.
+* **Contrastive** learns the same 1,024 multipliers. It compares the correct match with the five strongest incorrect matches together. Several confusing songs can therefore contribute to one update.
+* **Residual** adds a rank-32 correction to the multipliers and uses the same contrastive objective. This lets the model combine coordinates. For example, it can respond to two coordinates rising together even when either one alone gives weak evidence.
+
+We obtained 2,404 recordings across 116 work IDs from [SHS100K-A2A](https://huggingface.co/datasets/Wissam42/SHS100K-A2A/tree/c03fd2822b509053a25b42b8cbdbd582e683e736). A title check flagged 66 work IDs that could overlap with Covers80. We excluded those works from both calibration and model selection for the primary comparison. After removing duplicates and an unusable recording, 1,165 recordings remained across 50 works.
+
+We trained on 40 works and used 300 queries drawn from the other ten works to choose each model's epoch and the overall method. SHS training and validation use consecutive five-second reference blocks to limit encoding cost. The Covers80 evaluation restores the overlapping reference windows from Section 5 for every method.
+
+| SHS validation method | Epoch | R@1 | R@10 | MRR |
+|---|---:|---:|---:|---:|
+| Frozen L9 | — | 19.33% | 48.00% | 0.2880 |
+| Triplet | 8 | 21.67% | 49.67% | 0.3147 |
+| Contrastive | 7 | 22.00% | 50.67% | 0.3155 |
+| Residual | 8 | 32.00% | 57.00% | 0.4016 |
+
+The residual model had the highest validation MRR. We [recorded the selection](../models/selection.json) and refit each method on all 50 retained works for the chosen number of epochs before scoring Covers80. We use the residual model for the main comparison. The two other learned models show the effect of using only per-coordinate weights.
+
+## 8. Covers80 benchmark
+
+We drew ten active, non-overlapping five-second clips from each of the two recordings of every work. Each clip searched the 80 recordings on the opposite side of the collection. The source recording was excluded and exactly one candidate was relevant. This produced 1,600 queries with the same gallery, timing and preprocessing across methods. R@K counts the fraction of queries with the correct recording in the first K results. MRR averages the reciprocal of its rank.
+
+| Method | First-place hits | R@1 | R@5 | R@10 | MRR |
+|---|---:|---:|---:|---:|---:|
+| C-L9 | 573 | 35.81% | 50.13% | 59.25% | 0.4353 |
+| Triplet | 608 | 38.00% | 52.69% | 61.25% | 0.4580 |
+| Contrastive | 619 | 38.69% | 53.50% | 61.13% | 0.4648 |
+| **Residual** | **747** | **46.69%** | **60.31%** | **66.19%** | **0.5365** |
+
+The SHS-selected residual model put the correct song first on **174 additional queries**. It corrected 203 misses and lost 29 previous hits. The gain extended across the collection. Of 80 works, 56 gained first-place hits, 16 stayed even and eight lost hits. Both search directions improved. Even with the learned metric, 541 queries still missed the top ten.
+
+![Recall at ranks one through ten and paired intervals for the residual model's changes relative to C-L9.](../results/covers80.png)
+
+*Figure 5. The left panel shows recall for the two systems on identical five-second queries. The right panel shows the difference in percentage points. Each of 10,000 paired bootstrap draws resamples 80 works with replacement and keeps all 20 queries per work together.*
+
+The R@1 gain was **10.88 percentage points** with a paired 95% interval of 8.13 to 13.81 points. R@10 increased by 6.94 points, with an interval of 4.38 to 9.63. MRR increased by 0.1012, with an interval of 0.0783 to 0.1263. These intervals capture differences across works for this gallery and these fitted models. They do not measure variability across training seeds.
+
+With the same contrastive loss, adding the rank-32 correction raised R@1 from 38.69% to 46.69%. This suggests that combinations of layer-9 features carry useful information for matching versions. The experiment does not identify what any individual coordinate represents.
+
+### Two checks on the interpretation
+
+**Historical comparison.** We also used the original 60 candidates, 360 queries and frozen Covers80 development statistics. C-L9 reproduced every archived target rank and first-place prediction. Under those same conditions, the SHS-trained residual model improved R@1 from 43.33% to 51.11%, R@10 from 69.72% to 76.39%, and MRR from 0.5211 to 0.5961. The primary table uses a larger gallery, different excerpts and SHS calibration. Compare methods within each table.
+
+**Including all eligible SHS works.** A separate training run used 2,400 recordings, including the 66 flagged work IDs. It reached 47.88% R@1, 68.56% R@10 and 0.5513 MRR. Its matched frozen control reached 35.56%, 59.06% and 0.4346. Training may have exposed this model to the test repertoire. We report it only to document the effect of changing the training pool.
+
+Title filtering can miss alternate titles. We also used Covers80 during earlier system design. These results support the learned metric on this collection. They leave open how well it handles entirely new repertoires, a listener humming from memory or the precise location of the intended passage.
+
+The [benchmark protocol](benchmark.md) documents the sampling and training rules. The [metrics](../results/metrics.csv), [per-query rankings](../results/rankings.csv) and [paired intervals](../results/paired.csv) contain the full results.

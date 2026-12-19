@@ -4,6 +4,8 @@ Search the Covers80 recordings with a five-second audio clip. The frozen C-L9 sy
 
 [Project report](docs/final_report.md) · [Benchmark protocol](docs/benchmark.md) · [Recorded metrics](results/metrics.csv) · [SHS model selection](models/selection.json)
 
+**Result on 1,600 five-second Covers80 queries.** The residual metric selected on SHS raised R@1 from 35.81% to 46.69%, R@10 from 59.25% to 66.19% and MRR from 0.4353 to 0.5365. Both systems used the same normalization fitted on 50 SHS works after excluding potential title overlaps. [See the paired comparison](results/covers80.png).
+
 ## Directory guide
 
 | Path | Contents |
@@ -54,6 +56,8 @@ uv run --no-sync python -u -m music_search.train
 ```
 
 The input command checks the model and Covers80 archive against pinned checksums. The downloader fetches the [SHS100K-A2A corpus and labels](https://huggingface.co/datasets/Wissam42/SHS100K-A2A/tree/c03fd2822b509053a25b42b8cbdbd582e683e736) plus [recording metadata](https://github.com/NovaFrost/SHS100K/tree/afabd073ebb71b4e0f75a70c2d44beb4888ccb26). It skips the duplicate query audio. Each of the 52 corpus files is validated against its published SHA-256. The SHS encoder can run concurrently with the downloader using `--wait`.
+
+On the reference RTX 4060 Ti, downloading SHS took 4 min 48 s, building the SHS features took 28 min 26 s and building Covers80 features took about 14 min. Those stages ran concurrently. Once the features were cached, model selection and all refits took 4 min 39 s. The three GPU benchmark tables took another 24 s. To reuse the features, start at `music_search.train`.
 
 ## Reproduce the benchmark
 

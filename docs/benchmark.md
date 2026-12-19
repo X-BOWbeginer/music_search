@@ -10,6 +10,16 @@ The [SHS100K-A2A corpus](https://huggingface.co/datasets/Wissam42/SHS100K-A2A/tr
 
 We compare each performance title in the [SHS metadata](https://github.com/NovaFrost/SHS100K/tree/afabd073ebb71b4e0f75a70c2d44beb4888ccb26) with all Covers80 titles after lowercasing and removing non-alphanumeric ASCII separators. If a title matches, we exclude the entire SHS work from primary training, validation and calibration. This flags 66 work IDs. The remaining 50 contain 1,167 recordings before deduplication. We drop repeated video IDs, repeated audio payloads and tracks without usable excerpts. See [recording membership](../results/shs_split.csv). Title matching may miss aliases or exclude different compositions with the same title.
 
+Across the full corpus, three repeated video IDs and one recording without an active five-second crop were excluded. The resulting pools are as follows.
+
+| Pool | Work IDs | Recordings | Eligible five-second crops |
+|---|---:|---:|---:|
+| Fit during selection | 40 | 972 | 46,818 |
+| SHS validation | 10 | 193 | 8,802 |
+| Primary refit on both groups | 50 | 1,165 | 55,620 |
+| Additional works with matching titles | 66 | 1,235 | 57,355 |
+| Diagnostic refit on all eligible works | 116 | 2,400 | 112,975 |
+
 The original SHS release calls its partition test. Here it is a source of training data. All reported retrieval tests use [Covers80](https://www.ee.columbia.edu/~dpwe/LabROSA/projects/coversongs/covers80/). Earlier project work used Covers80 to design the retrieval pipeline, so this benchmark is a transfer experiment with an existing collection. It cannot establish performance on a previously untouched collection.
 
 ## Learning a frame metric
@@ -48,3 +58,7 @@ In the primary and diagnostic tables we partition each of 160 recordings into te
 Both directions are evaluated. Each query is encoded from its own waveform. The candidate set contains only recordings from the opposite side, with one designated correct version. The legacy comparison reuses [three historical crop locations](../assets/covers80.csv) and checks the frozen system against the [saved ranks](../assets/legacy_ranks.csv). Its learned variants apply the same SHS-trained transformations to the fixed historical calibration.
 
 R@1, R@5 and R@10 measure the fraction of queries whose target appears within the cutoff. MRR averages the reciprocal of the target rank. Stable candidate order resolves ties. We estimate paired 95% percentile intervals with 10,000 bootstrap resamples of complete works. All directions and query positions for a work stay together. Intervals condition on the trained models and the fixed gallery. Alternatives beyond the preselected SHS winner are exploratory. Predicted playback intervals use a 200 ms time grid with an exclusive end. No timestamp labels are available for measuring cross-version localization.
+
+## Verification
+
+The [regression check](../results/benchmark.json) found zero changes in target rank or first-place identity across 360 historical C-L9 queries. An independent CPU implementation rebuilt fused references by timestamp, recomputed DTW for 5,760 query-recording pairs and [replayed 80 rankings](../results/audit.csv) across methods, tables and search directions. All sampled target ranks, first-place predictions and winning intervals matched. The maximum absolute difference in winning score was below 0.00000007. This verifies numerical agreement. The correctness of a cross-version playback interval still requires human annotations.
