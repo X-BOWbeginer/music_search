@@ -1,6 +1,10 @@
 # Finding a Song from Five Seconds of Melody
 
-*Yiqi Chen (yc7781) · Music Search with MERT Embeddings*
+**Final Report** · Yiqi Chen (yc7781) · Music Search with MERT Embeddings
+
+## Abstract
+
+Can a search engine identify a song from five seconds of a different performance? We represent the query as a sequence of 25 frames from MERT and align it to each recording with subsequence dynamic time warping. We learn how to compare frames using song identities from SHS, without annotated passage boundaries. On 1,600 Covers80 queries, the correct recording ranked first in 49.81% of searches and in the top ten in 69.56%, averaged over three title-filtered training runs. The frozen baseline reached 35.81% and 59.25%. These results measure retrieval across recorded performances. The accuracy of the suggested playback intervals remains an open question.
 
 ## 1. Motivation and task
 
@@ -14,7 +18,7 @@ We use short excerpts from one performance to search for another performance of 
 
 Our design keeps a sequence of musical features for each recording. As Figure 1 shows, we can do most of the encoding before a listener submits a query. At search time, we look for the passage in each recording that best matches the entire query.
 
-![The offline path combines overlapping reference windows. The online path encodes one query. Subsequence DTW compares the two sequences and returns ranked recordings with playback intervals.](figures/retrieval.png)
+![The offline path combines overlapping reference windows. The online path encodes one query. Subsequence DTW compares the two sequences and returns ranked recordings with playback intervals.](docs/figures/retrieval.png)
 
 *Figure 1. Both paths use the same encoder and normalization statistics. Only the recording passes through multiple overlapping windows.*
 
@@ -60,7 +64,7 @@ We wanted enough pitch detail to distinguish two short phrases and enough contex
 
 For each five-second input at 24 kHz, we take 375 layer-9 vectors and average consecutive groups of 15. This gives **25 ordered frames**, each covering 200 ms and retaining all 1,024 coordinates. Figure 2 shows how this reduces the cost of alignment while preserving the progression of the phrase.
 
-![Groups of 15 consecutive MERT outputs can be combined into a single clip vector or kept as 25 separate frames.](figures/pooling.png)
+![Groups of 15 consecutive MERT outputs can be combined into a single clip vector or kept as 25 separate frames.](docs/figures/pooling.png)
 
 *Figure 2. The middle row shows the encoder outputs grouped by time. Averaging across the entire clip gives one vector (top). Averaging within each group gives the matcher 25 positions to align (bottom).*
 
@@ -84,7 +88,7 @@ The listener chooses the starting point of the query. Our first index imposed it
 
 We therefore encode a five-second reference window **every second**. One window now covers the entire phrase from 6 to 11 seconds. Figure 3 follows a single frame centered at 7.5 seconds through all five windows that contain it.
 
-![Five staggered windows from 3–8 s through 7–12 s share the frame at 7.5 s. Its position within each window shifts from 4.5 s to 0.5 s.](figures/windows.png)
+![Five staggered windows from 3–8 s through 7–12 s share the frame at 7.5 s. Its position within each window shifts from 4.5 s to 0.5 s.](docs/figures/windows.png)
 
 *Figure 3. Each row shows one encoder input. Method C averages the five vectors in the orange column. Moving one column to the right gives the next frame in the index.*
 
@@ -114,7 +118,7 @@ For each possible ending frame, we retain the path with the smallest accumulated
 
 The winning path gives a playback interval at 200 ms resolution. In Figure 4, the first match is at reference frame 30 and the last is at frame 54. Counting from zero, playback starts at $30 \times 0.2 = 6.0$ seconds and ends at $(54 + 1) \times 0.2 = 11.0$ seconds. The listener can start at the chorus even though it crosses the original ten-second boundary.
 
-![An illustrative alignment of query frames 0 through 24 with recording frames 30 through 54. The path departs from the fixed-speed diagonal and returns to it.](figures/alignment.png)
+![An illustrative alignment of query frames 0 through 24 with recording frames 30 through 54. The path departs from the fixed-speed diagonal and returns to it.](docs/figures/alignment.png)
 
 *Figure 4. Illustrative alignment. Time runs down the rows for the query and across the columns for the recording. Both phrases last five seconds, yet the notes in the middle occur at different times.*
 
@@ -143,7 +147,7 @@ We trained on 40 works and used 300 queries drawn from the other ten works to ch
 | Contrastive | 7 | 22.00% | 50.67% | 0.3155 |
 | Residual | 8 | 32.00% | 57.00% | 0.4016 |
 
-The residual model had the highest validation MRR. We [recorded the selection](../models/selection.json) and refit each method on all 50 retained works for the chosen number of epochs before scoring Covers80. We use the residual model for the main comparison. The two other learned models show the effect of using only per-coordinate weights.
+The residual model had the highest validation MRR. We [recorded the selection](models/selection.json) and refit each method on all 50 retained works for the chosen number of epochs before scoring Covers80. We use the residual model for the main comparison. The two other learned models show the effect of using only per-coordinate weights.
 
 ## 8. Covers80 benchmark
 
@@ -158,7 +162,7 @@ We drew ten active, non-overlapping five-second clips from each of the two recor
 
 The SHS-selected residual model put the correct song first on **174 additional queries**. It corrected 203 misses and lost 29 previous hits. The gain extended across the collection. Of 80 works, 56 gained first-place hits, 16 stayed even and eight lost hits. Both search directions improved. Even with the learned metric, 541 queries still missed the top ten.
 
-![Recall at ranks one through ten and paired intervals for the residual model's changes relative to C-L9.](../results/covers80.png)
+![Recall at ranks one through ten and paired intervals for the residual model's changes relative to C-L9.](results/covers80.png)
 
 *Figure 5. The left panel shows recall for the two systems on identical five-second queries. The right panel shows the difference in percentage points. Each of 10,000 paired bootstrap draws resamples 80 works with replacement and keeps all 20 queries per work together.*
 
@@ -174,15 +178,15 @@ With the same contrastive loss, adding the rank-32 correction raised R@1 from 38
 
 Title filtering can miss alternate titles. We also used Covers80 during earlier system design. These results support the learned metric on this collection. They leave open how well it handles entirely new repertoires, a listener humming from memory or the precise location of the intended passage.
 
-The [benchmark protocol](benchmark.md) documents the sampling and training rules. The [metrics](../results/metrics.csv), [per-query rankings](../results/rankings.csv) and [paired intervals](../results/paired.csv) contain the full results.
+The [benchmark protocol](docs/benchmark.md) documents the sampling and training rules. The [metrics](results/metrics.csv), [per-query rankings](results/rankings.csv) and [paired intervals](results/paired.csv) contain the full results.
 
 ## 9. How large should the correction be?
 
 The earlier experiment set the residual rank to 32 as a starting point. We repeated the comparison at eight ranks from 4 to 512, alongside diagonal gains alone (rank 0) and a directly trained 1,024 by 1,024 matrix (Dense). The rank limits the correction to the diagonal transformation. Every method still produces 1,024 coordinates per frame for the same search index.
 
-Each method saw the same sequence of training excerpts within a seed. We used three seeds and selected a common epoch per method on SHS. Dense won the [validation comparison](../results/rank_study/selection.json) at epoch 7 with mean MRR 0.4314. Rank 256 and rank 512 were nearly tied at 0.4186 and 0.4185. We fixed this selection before either Covers80 comparison.
+Each method saw the same sequence of training excerpts within a seed. We used three seeds and selected a common epoch per method on SHS. Dense won the [validation comparison](results/rank_study/selection.json) at epoch 7 with mean MRR 0.4314. Rank 256 and rank 512 were nearly tied at 0.4186 and 0.4185. We fixed this selection before either Covers80 comparison.
 
-We evaluated each fitted model separately on the same 1,600 five-second queries. The tables below average the metrics of three runs. Each frozen control uses its pool's normalization and needs one run. [Individual scores](../results/rank_study/by_seed.csv) show how the results vary with the training seed.
+We evaluated each fitted model separately on the same 1,600 five-second queries. The tables below average the metrics of three runs. Each frozen control uses its pool's normalization and needs one run. [Individual scores](results/rank_study/by_seed.csv) show how the results vary with the training seed.
 
 ### 9.1 Training on 50 title-filtered works
 
@@ -200,7 +204,7 @@ We evaluated each fitted model separately on the same 1,600 five-second queries.
 | Rank 512 | 7 | 48.35% | 61.48% | 68.19% | 0.5521 |
 | **Dense** | **7** | **49.81%** | **62.54%** | **69.56%** | **0.5662** |
 
-Dense ranked the correct recording first on 789, 799 and 803 queries across the three seeds. That averages **797 first-place hits**, compared with 573 for the frozen control. Relative to rank 32, Dense gained 3.21 percentage points of R@1, with a 95% interval of 2.02 to 4.35 points when resampling whole works. The corresponding gain in R@10 was 3.38 points. The [paired comparisons](../results/rank_study/paired.csv) condition on the three seeds.
+Dense ranked the correct recording first on 789, 799 and 803 queries across the three seeds. That averages **797 first-place hits**, compared with 573 for the frozen control. Relative to rank 32, Dense gained 3.21 percentage points of R@1, with a 95% interval of 2.02 to 4.35 points when resampling whole works. The corresponding gain in R@10 was 3.38 points. The [paired comparisons](results/rank_study/paired.csv) condition on the three seeds.
 
 Rank 128, 256 and 512 all gave R@1 within 0.05 percentage points of one another. Doubling the rank beyond 128 had little effect on first-place retrieval in this pool. Rank 512 has 1,049,600 trainable parameters and Dense has 1,048,576. Dense improved R@1 by 1.46 points over rank 512 at nearly identical parameter counts. The parameterizations and optimizer settings differ, so this observation alone cannot explain why Dense performed better.
 
@@ -222,7 +226,7 @@ Rank 128, 256 and 512 all gave R@1 within 0.05 percentage points of one another.
 
 Dense again had the highest mean R@1, R@10 and MRR. It averaged 819 first-place hits, 48 more than rank 32 and 22 more than Dense trained on the filtered pool. For this larger training pool, rank 256 and 512 came within 0.6 percentage points of Dense on R@1.
 
-![Mean first-place and top-ten recall by rank for the filtered and full SHS pools. Both curves flatten at higher ranks. Dense has the highest mean in both panels.](../results/rank_study/ranks.png)
+![Mean first-place and top-ten recall by rank for the filtered and full SHS pools. Both curves flatten at higher ranks. Dense has the highest mean in both panels.](results/rank_study/ranks.png)
 
 *Figure 6. Each marker reports one benchmark. Error bars show the sample standard deviation across seeds. The independent points at either end show frozen C-L9 and the direct dense matrix.*
 
@@ -236,11 +240,11 @@ Dense again had the highest mean R@1, R@10 and MRR. It averaged 819 first-place 
 
 The average difference was modest. The 62 matching titles accounted for 19 of the 22 additional first-place hits per run. The remaining 18 titles gave an uncertain estimate. The larger training pool also changed calibration and increased updates per epoch from 99 to 132, so the comparison cannot tell us how much of the gain came from exposure to the test repertoire. We use **49.81% R@1, 69.56% R@10 and 0.5662 MRR** as the primary title-filtered result.
 
-The [filtered](../results/rank_study/filtered.csv) and [full](../results/rank_study/all.csv) tables include standard deviations. We verified the metrics from all [99,200 query rankings](../results/rank_study/rankings.csv.gz). An independent [CPU replay](../results/rank_study/audit.csv) checked 2,560 song scores for 32 sampled rankings and reproduced every target rank, winner and winning interval. This checks computation. The dataset still lacks labels for passage location.
+The [filtered](results/rank_study/filtered.csv) and [full](results/rank_study/all.csv) tables include standard deviations. We verified the metrics from all [99,200 query rankings](results/rank_study/rankings.csv.gz). An independent [CPU replay](results/rank_study/audit.csv) checked 2,560 song scores for 32 sampled rankings and reproduced every target rank, winner and winning interval. This checks computation. The dataset still lacks labels for passage location.
 
 ## 10. Does a larger training set help?
 
-Section 9 increased the number of training works, introduced matching titles, changed normalization and increased the number of optimizer steps. To separate some of those effects, we trained Dense on five nested subsets of the title-filtered SHS data. For each of three seeds, we added works to the same initial 24 and kept their normalization statistics throughout. Every run used 99 updates per epoch. The [protocol](benchmark.md#training-set-size-and-optimization) describes the controls and sampling.
+Section 9 increased the number of training works, introduced matching titles, changed normalization and increased the number of optimizer steps. To separate some of those effects, we trained Dense on five nested subsets of the title-filtered SHS data. For each of three seeds, we added works to the same initial 24 and kept their normalization statistics throughout. Every run used 99 updates per epoch. The [protocol](docs/benchmark.md#training-set-size-and-optimization) describes the controls and sampling.
 
 The earlier Dense validation result determined our primary checkpoint, epoch 7. Each model had received exactly 693 updates. Moving from 24 to 40 works improved SHS validation MRR by 0.0194 and Covers80 MRR by 0.0271. The direction was consistent across all three seeds on both collections. On Covers80, the larger training set put the correct song first on **47 more queries per run** on average. The gain was 2.94 percentage points, with a paired 95% interval of 1.96 to 3.88 points.
 
@@ -252,7 +256,7 @@ The earlier Dense validation result determined our primary checkpoint, epoch 7. 
 | 36 | 34.00% | 59.89% | 0.4213 | 47.69% | 67.23% | 0.5453 |
 | 40 | 33.67% | 60.00% | 0.4265 | 48.06% | 67.29% | 0.5484 |
 
-![SHS validation and Covers80 MRR by number of training works after seven and thirty epochs.](../results/scaling/scaling.png)
+![SHS validation and Covers80 MRR by number of training works after seven and thirty epochs.](results/scaling/scaling.png)
 
 *Figure 7. Each point averages three independent runs. Error bars give the sample standard deviation over seeds. The paired intervals in the text resample whole query works, holding the seeds and gallery fixed.*
 
@@ -262,7 +266,7 @@ The gain from the last four works was smaller. At epoch 7, Covers80 R@1 increase
 
 We measured the size of each update relative to the previous epoch with the Frobenius norm of the matrix difference divided by the previous matrix norm. At epoch 7, this was 12.21% for 24 works and 12.22% for 40. By epoch 30 the values were still close at 10.04% and 10.26%. Very similar changes in the matrix accompanied different retrieval outcomes.
 
-![Training loss, validation loss, validation MRR, gradient norm and two weight displacement measures over 30 epochs.](../results/scaling/dynamics.png)
+![Training loss, validation loss, validation MRR, gradient norm and two weight displacement measures over 30 epochs.](results/scaling/dynamics.png)
 
 *Figure 8. Training loss fell across all sizes. With 24 works, the validation loss began to rise while the training loss continued falling. The bottom panels show why weight movement alone gave little guidance about generalization.*
 
@@ -279,7 +283,7 @@ With 24 works, every seed lost first-place hits on Covers80 between epochs 7 and
 
 Expanding beyond 40 works merits a larger trial. A useful next comparison would use 100, 200 and 500 title-filtered works and an independent validation gallery. Keep a matched update budget and check the effect of additional training separately. Only ten works supplied validation queries here. The transfer check used Covers80, which also informed earlier design choices. Both evaluations included one relevant recording per query. With several relevant versions in the gallery, first-hit recall and reciprocal rank would use the earliest relevant version.
 
-The [per-epoch log](../results/scaling/training.csv), [scores by seed](../results/scaling/by_seed.csv), [summary](../results/scaling/summary.csv) and [paired comparisons](../results/scaling/paired.csv) cover all sizes. We checked the parameter changes against 450 saved matrices and recomputed scores from 135,000 [SHS validation ranks](../results/scaling/validation_ranks.csv.gz) and 48,000 [Covers80 ranks](../results/scaling/covers80.csv.gz). A separate [CPU replay](../results/scaling/audit.csv) reproduced the target ranks, first-place predictions and winning intervals for 24 sampled Covers80 searches.
+The [per-epoch log](results/scaling/training.csv), [scores by seed](results/scaling/by_seed.csv), [summary](results/scaling/summary.csv) and [paired comparisons](results/scaling/paired.csv) cover all sizes. We checked the parameter changes against 450 saved matrices and recomputed scores from 135,000 [SHS validation ranks](results/scaling/validation_ranks.csv.gz) and 48,000 [Covers80 ranks](results/scaling/covers80.csv.gz). A separate [CPU replay](results/scaling/audit.csv) reproduced the target ranks, first-place predictions and winning intervals for 24 sampled Covers80 searches.
 
 ## 11. CoverHunter on the same five-second queries
 
@@ -303,16 +307,22 @@ How much of our advantage comes from giving the search engine a chance to match 
 
 For the deployed seed-42 model, both methods ranked the correct version first on 282 queries. Dense alone succeeded on 507, the strongest CoverHunter adaptation alone succeeded on 79 and both missed on 732. This overlap leaves room to study whether their scores provide complementary information.
 
-![Recall at ranks one through ten and the R@1 difference for each of 80 works.](../results/coverhunter/comparison.png)
+![Recall at ranks one through ten and the R@1 difference for each of 80 works.](results/coverhunter/comparison.png)
 
 *Figure 9. Dense led the strongest CoverHunter adaptation on 71 works, tied on three and trailed on six. Each work contributes ten excerpts in each direction. The Dense curve averages the three runs without combining their predictions.*
 
 **Whole recordings give a different result.** With full recordings as inputs on both sides, CoverHunter placed the correct performance first for 147 of 160 queries (91.88% R@1, 96.88% R@10, 0.9394 MRR). This separate check demonstrates that the published model can recognize covers in these galleries when it has long context. The five-second results support our choice of retrieval pipeline for short excerpts. They leave whole-song comparisons, the contribution of each encoder and the accuracy of predicted playback positions open.
 
-The [protocol](benchmark.md#coverhunter-comparison) gives preprocessing and evaluation details. The [metrics](../results/coverhunter/metrics.csv), [query rankings](../results/coverhunter/rankings.csv.gz) and [paired differences](../results/coverhunter/paired.csv) contain all five settings. Across the searches using the published reference blocks, our maximum absolute cosine difference from the upstream scorer was below 0.000001 and every first choice agreed. The frozen MERT run and six Dense reruns reproduced all 11,200 archived target ranks and first choices.
+The [protocol](docs/benchmark.md#coverhunter-comparison) gives preprocessing and evaluation details. The [metrics](results/coverhunter/metrics.csv), [query rankings](results/coverhunter/rankings.csv.gz) and [paired differences](results/coverhunter/paired.csv) contain all five settings. Across the searches using the published reference blocks, our maximum absolute cosine difference from the upstream scorer was below 0.000001 and every first choice agreed. The frozen MERT run and six Dense reruns reproduced all 11,200 archived target ranks and first choices.
 
 ## 12. Linux implementation and reproducibility
 
 The deployed C++ system runs the first nine layers of MERT-v1-330M through ONNX Runtime. It uses cuBLAS for similarity matrices and CUDA for constrained subsequence DTW. Keeping the original features and checkpoints fixed reproduced the target rank, first choice and predicted interval in all 12,800 comparisons across two controls and six Dense runs.
 
-Encoding the 160 MP3s again changed 30 target ranks by one place across 3,200 comparisons. Three top predictions switched between incorrect candidates. Every query retained its hit or miss status at ranks 1, 5 and 10. The [native evaluation](../results/native/README.md) separates this check from two new SHS refits and provides individual predictions for both training pools.
+Encoding the 160 MP3s again changed 30 target ranks by one place across 3,200 comparisons. Three top predictions switched between incorrect candidates. Every query retained its hit or miss status at ranks 1, 5 and 10. The [native evaluation](results/native/README.md) separates this check from two new SHS refits and provides individual predictions for both training pools.
+
+## 13. Conclusion
+
+The listener in our opening example wants to recognize a tune and hear the relevant passage. Keeping the five seconds in order lets us offer both a ranked recording and a place to start listening. The strongest evidence concerns the first part of that task. With the encoder, reference windows and alignment rule held fixed, learning a dense transformation raised first-place recall by 14.00 percentage points over the frozen baseline on the title-filtered comparison. That amounts to 224 additional correct first choices per 1,600 queries on average.
+
+A useful next test would ask listeners to sing or play a phrase from memory and have annotators mark every corresponding passage, including repeated choruses, in each target recording. We could then report how often the correct song appears in the first ten results and, separately, how often its suggested playback interval overlaps a marked passage. That would tell us when a listener who found the right song could also hear the part they remembered.

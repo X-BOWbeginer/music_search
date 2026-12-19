@@ -1,50 +1,16 @@
 # Five-second cover song retrieval
 
-Find another performance of a song from five seconds of audio. The Linux implementation uses C++17, CUDA and ONNX Runtime. Audio decoding, MERT layer 9 inference, index construction, Dense training, matching and evaluation run without a Python interpreter.
+Build and run a C++17 music search engine on Linux or WSL 2. Give it five seconds of audio and it returns ranked recordings with suggested playback intervals.
 
-[Project report](docs/final_report.md) · [Protocol](docs/benchmark.md) · [Native comparison](results/native/README.md) · [Three-seed study](results/rank_study/ranks.png)
+**Course submission** · [Final Report (PDF)](output/pdf/final_report.pdf) · [Editable report (Markdown)](FINAL_REPORT.md)
 
-## Search in WSL
+The report explains the design, experiments, results and limitations. This guide covers setup and use.
 
-The migrated Ubuntu 22.04 checkout contains the model, local data, compiled binaries and a ready-to-use title-filtered Dense index. Run commands from the Linux project root. The example uses the first query from the benchmark manifest.
+## 1. Build and test
 
-```bash
-cd ~/web_search_engine/final
-./build/music-search search \
-  "data/audio/coversongs/covers32k/A_Whiter_Shade_Of_Pale/annie_lennox+Medusa+03-A_Whiter_Shade_Of_Pale.mp3" \
-  --start 2.3805625 --top 5
-```
+Run commands from the repository root. The existing WSL checkout is at `~/web_search_engine/final`. If it already has `build/music-search` and `data/native/rank_filtered.idx`, skip to [Run a search](#3-run-a-search).
 
-The first hit should be `00_1`, at 2.4–7.4 seconds. Interactive search includes all 160 recordings, including the recording used as the query. The benchmark excludes that side of the collection. The reported interval identifies the best alignment on a 0.2-second grid. Covers80 provides no ground truth for the interval.
-
-Pass one or more files to share the loaded model and GPU index. Each must contain at least five seconds after the chosen start time. To index your own MP3, WAV, FLAC or Ogg recordings, give the new index its own path.
-
-```bash
-./build/music-search build --folder ~/Music --index data/native/mine.idx
-./build/music-search search query.wav --start 0 --top 10 --index data/native/mine.idx
-```
-
-## Project layout
-
-The WSL checkout on `main` is the development copy. Run the programs from the repository root so the relative paths to the model and manifests resolve correctly.
-
-| Directory | Purpose |
-|---|---|
-| [apps](apps) | Command-line parsing and output for `music-search`, `music-encode` and `music-train` |
-| [include/music](include/music) | C++ interfaces, including [SearchEngine](include/music/retrieval/search.h) |
-| [src/audio](src/audio) | Audio decoding, resampling and MERT inference |
-| [src/io](src/io) | Covers80 manifests and NPZ files |
-| [src/cuda](src/cuda) | Normalization, reference fusion, matrix products and subsequence DTW |
-| [src/retrieval](src/retrieval) | Persistent indexes and ranked search |
-| [src/training](src/training) | SHS data loading, sampling, gradients and optimization |
-| [src/evaluation](src/evaluation) | Covers80 feature generation and evaluation |
-| [cmake](cmake) · [tests](tests) · [scripts](scripts) | Dependency setup, GoogleTest cases and benchmark regression checks |
-| [assets](assets) · [models](models) · [results](results) | Fixed inputs, trained metrics and recorded outputs |
-| `data/` · `build/` | Local datasets and runtime models, build products and fetched dependencies. Both directories are ignored by Git. |
-
-## Build and test
-
-Use an NVIDIA GPU. This checkout was tested with an RTX 4060 Ti, CMake 3.22.1, Ninja, GCC 12, CUDA 12.8, cuBLAS, cuDNN 9, ONNX Runtime GPU 1.22.0, libsndfile with MP3 support, libsoxr and libarchive. Set the CUDA architecture to match your GPU.
+You need an NVIDIA GPU, a C++17 compiler, CMake 3.22 or newer, Ninja, CUDA 12, cuBLAS, cuDNN 9 and development files for libsndfile with MP3 support, libsoxr and libarchive. The tested WSL environment uses Ubuntu 22.04, GCC 12, CUDA 12.8 and an RTX 4060 Ti. Change `89` to the CUDA architecture of your GPU.
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=89
@@ -52,49 +18,66 @@ cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
 ```
 
-### Dependencies
+The first configure downloads missing dependencies. [FetchContent](cmake/Dependencies.cmake) pins CLI11, rapidcsv and GoogleTest by version and SHA-256. [ONNX Runtime GPU 1.22.0](cmake/OnnxRuntime.cmake) uses a local SDK when available and downloads the Linux x86-64 archive otherwise. To build only the search tool, configure with `-DBUILD_TESTING=OFF` and run `cmake --build build --target music-search`.
 
-[Dependencies.cmake](cmake/Dependencies.cmake) pins each downloaded archive by version and SHA-256. The first configure needs a network connection for missing archives. CMake stores the sources in `build/_deps/`. To reuse an existing source tree, set the corresponding FetchContent override, such as `-DFETCHCONTENT_SOURCE_DIR_CLI11=/path/to/CLI11`.
+| Optional CMake setting | When to use it |
+|---|---|
+| `-DCMAKE_CUDA_COMPILER=/path/to/nvcc` | Select another CUDA toolkit. The WSL installation is under `~/.local/opt/cuda-12.8.1`. |
+| `-DMUSIC_DEPS=/path/to/prefix` | Supply native headers and libraries under `include/` and `lib/`. The WSL default is `~/.local/opt/music-search`. |
+| `-DONNXRUNTIME_ROOT=/path/to/sdk` | Use an existing GPU SDK. Set the value to an empty string to force the download. |
+| `-DFETCHCONTENT_SOURCE_DIR_CLI11=/path/to/CLI11` | Reuse an unpacked source tree. The corresponding names for the other libraries are `RAPIDCSV` and `GOOGLETEST`. |
 
-| Dependency | Purpose | Acquisition |
-|---|---|---|
-| [CLI11 2.5.0](https://github.com/CLIUtils/CLI11/tree/v2.5.0) | Command names, arguments, validation and help | FetchContent |
-| [rapidcsv 8.84](https://github.com/d99kris/rapidcsv/tree/v8.84) | Covers80 and SHS input tables, including quoted artist names | FetchContent |
-| [GoogleTest 1.17.0](https://github.com/google/googletest/tree/v1.17.0) | Unit tests discovered by CTest | FetchContent when `BUILD_TESTING=ON` |
-| [ONNX Runtime GPU 1.22.0](https://github.com/microsoft/onnxruntime/releases/tag/v1.22.0) | MERT inference | Local SDK or [FetchContent fallback](cmake/OnnxRuntime.cmake) for Linux x86-64 |
-| CUDA 12, cuBLAS and cuDNN 9 | GPU kernels, matrix products and the ONNX CUDA provider | Installed toolkit and runtime libraries |
-| libsndfile, libsoxr and libarchive | Audio decoding, sample rate conversion and ZIP containers for NPZ | Installed headers and libraries |
+## 2. Prepare the inputs
 
-The local installations live under `~/.local/opt/`. The default paths are `cuda-12.8.1`, `onnxruntime-linux-x64-gpu-1.22.0` and `music-search`. Override them with `-DCMAKE_CUDA_COMPILER=/path/to/nvcc`, `-DONNXRUNTIME_ROOT=/path/to/sdk` and `-DMUSIC_DEPS=/path/to/prefix`. The prefix holds native headers and libraries under `include/` and `lib/`. Use `-DONNXRUNTIME_ROOT=` to explicitly fetch the GPU SDK. The build embeds native library paths for the CUDA provider.
+Git includes the [manifests](assets) and [learned metrics](models). The local `data/` directory is excluded. On a fresh checkout, copy the files needed for your task from the prepared WSL workspace. CMake downloads the inference runtime separately from the MERT model.
 
-For a smaller build, configure with `-DBUILD_TESTING=OFF` and request only the desired target, for example `cmake --build build --target music-search`. Training from cached SHS features uses no ONNX session. The benchmark measures ranking quality. The [CUDA alignment kernel](src/cuda/alignment.cu) implements the project-specific step constraints and tie breaking.
+| Task | Required local files |
+|---|---|
+| Search the prepared collection | `data/onnx/mert-l9.onnx` and `data/native/rank_filtered.idx` |
+| Index and search your own recordings | `data/onnx/mert-l9.onnx` and your audio folder |
+| Build the default Covers80 index and run the benchmark | Cached features in `data/covers/` |
+| Regenerate Covers80 features | `data/onnx/mert-l9.onnx` and MP3s in `data/audio/coversongs/covers32k/` |
+| Refit the Dense metric | SHS features in `data/shs/l9/` |
 
-The local `data/` directory is outside Git. Copy it separately when moving to another machine. Raw audio encoding requires `data/onnx/mert-l9.onnx`. This fixed-shape export of MERT-v1-330M accepts 120,080 mono samples at 24 kHz and produces 25 vectors of 1,024 values. It includes the first nine transformer layers and temporal reduction. Its SHA-256 is `afb783a9691f6151d5c5bd4f10d1ab4327ce3f875a6596c89327ddfe6d9487ba`.
+The ONNX export accepts 120,080 mono samples at 24 kHz and returns 25 frames of 1,024 values. Supply a different compatible export with `--model FILE` when indexing raw audio and searching. The prepared model's SHA-256 is `afb783a9691f6151d5c5bd4f10d1ab4327ce3f875a6596c89327ddfe6d9487ba`.
 
-## Rebuild and evaluate
+## 3. Run a search
+
+If you have the cached Covers80 features and need the default index, run `./build/music-search build` once. Try this example from the prepared collection.
 
 ```bash
-./build/music-search build
+./build/music-search search \
+  "data/audio/coversongs/covers32k/A_Whiter_Shade_Of_Pale/annie_lennox+Medusa+03-A_Whiter_Shade_Of_Pale.mp3" \
+  --start 2.3805625 --top 5
+```
+
+The first hit should be `00_1` at 2.4 to 7.4 seconds. This checks that the source recording can be found. Interactive search includes all indexed tracks. Each result gives the rank, track ID, score, suggested start and end times in seconds, and recording name.
+
+To use your own MP3, WAV, FLAC or Ogg recordings, choose a separate index file. The index and model must fit in GPU memory together with the search buffers.
+
+```bash
+./build/music-search build --folder ~/Music --index data/native/mine.idx
+./build/music-search search query.wav --start 0 --top 10 --index data/native/mine.idx
+```
+
+Pass several query files in one command to reuse the loaded model and index. Each file needs at least five seconds after `--start`. Use `./build/music-search search --help` for the available options.
+
+## 4. Run the Covers80 benchmark
+
+The benchmark searches the opposite recording set for each query. With the default index and original feature cache, expect 1,600 queries and 789 first-place hits. The [benchmark protocol](docs/benchmark.md) explains the galleries and metrics.
+
+```bash
 ./build/music-search benchmark --output build/filtered.csv
 ./build/music-search build --method rank_all
 ./build/music-search benchmark --index data/native/rank_all.idx --output build/all.csv
-bash scripts/check-native.sh --all-seeds
+bash scripts/check-native.sh
 ```
 
-The default build uses the original `data/covers/` feature cache. Each reference gets five-second windows at one-second intervals. The system standardizes and normalizes each view, sums coincident frames, normalizes again, and applies the chosen metric. Each query has a single five-second context with 80 zero samples of right support. The CUDA implementation ranks recordings by constrained subsequence DTW. The index stores the metric, track names and one fused frame sequence per track. It must fit in GPU memory with the model and search buffers.
+The default model is `rank_filtered`. Named methods write `data/native/METHOD.idx`. For other models, pass the matching `--index` when searching or benchmarking. Other available methods are `frozen`, `frozen_all`, `C-L9`, `triplet`, `contrastive`, `residual` and `full_shs`.
 
-| Build method | Metric |
-|---|---|
-| `rank_filtered` (default) | Seed 42 Dense, trained on 50 SHS works after title filtering |
-| `rank_all` | Seed 42 Dense, all 116 eligible SHS works including title matches |
-| `frozen`, `frozen_all` | Corresponding SHS Z-scores without a learned transform |
-| `C-L9` | Earlier Covers80 development calibration |
-| `triplet`, `contrastive`, `residual`, `full_shs` | Earlier saved transformations |
-| `path/to/model.npz` | Explicit checkpoint with mean, standard deviation and weights. Supply `--index`. |
+The regression script checks seed 42 and both frozen controls against the archived rankings. With the additional checkpoints under `data/rank_study/`, run `bash scripts/check-native.sh --all-seeds` to include seeds 123 and 2026.
 
-Named methods build `data/native/METHOD.idx`. Pass an explicit `--index` to search or benchmark any non-default index. The regression script compares target ranks, winners, intervals and scores to the archived predictions. The default script checks seed 42 and both frozen controls. The optional `--all-seeds` also reads the local `data/rank_study/` checkpoints.
-
-To start from the original audio, use a separate feature directory and index. The encoder resumes existing files. Use a fresh directory when changing inputs or the encoder.
+### Regenerate features from MP3s
 
 ```bash
 ./build/music-encode
@@ -103,9 +86,11 @@ To start from the original audio, use a separate feature directory and index. Th
   --index data/native/onnx.idx --output build/reencoded.csv
 ```
 
-## Refit the Dense model
+The encoder resumes compatible feature files. Use a fresh directory after changing inputs or models. Use the same feature directory to build the index and evaluate it.
 
-The C++ trainer reads the frozen [SHS split](assets/shs_split.csv) and half-precision MERT features in `data/shs/l9/`. Select `filtered` or `all`. The last two arguments are epochs and seed. Use a new output file for each run. The trained weights stay separate from the archived benchmarks.
+## 5. Refit the Dense metric
+
+Choose `filtered` or `all` from the [SHS split](assets/shs_split.csv), a new output filename, the number of epochs and a seed. Training refuses to overwrite an existing checkpoint.
 
 ```bash
 ./build/music-train filtered data/native/new.npz 7 42
@@ -113,6 +98,8 @@ The C++ trainer reads the frozen [SHS split](assets/shs_split.csv) and half-prec
 ./build/music-search benchmark --index data/native/new.idx --output build/new.csv
 ```
 
-Each run recomputes the per-coordinate mean and variance and starts from the identity matrix. Each batch contains 24 distinct works. The objective contrasts a positive version against the five hardest negatives at temperature 0.05. Adam updates the shared matrix at a learning rate of 0.0005. Every selected path is checked against GPU DTW. The C++ sampler uses `std::mt19937`. A seed identifies an experiment within this implementation. Use the original checkpoints to reproduce the published project tables.
+Use the archived weights to reproduce the report tables. The C++ and historical NumPy samplers draw different batches for the same seed. See the [native comparison](results/native/README.md) for details.
 
-The historical Python experiments, upstream downloaders, CoverHunter scripts and plotting tools are available through the Git tag `python-wsl-baseline`. The earlier research snapshot is tagged `pre-consolidation`. The active tree retains the reports, model checkpoints, splits and measured results.
+## Source map
+
+The [CLI programs](apps) call the [public C++ interfaces](include/music). The implementation separates [audio encoding](src/audio), [file formats](src/io), [CUDA kernels](src/cuda), [retrieval](src/retrieval), [training](src/training) and [evaluation](src/evaluation). See [tests](tests) for unit tests and [scripts](scripts) for regression checks. Historical experiments remain available at the Git tags `python-wsl-baseline` and `pre-consolidation`.
