@@ -1,4 +1,5 @@
 """Score every SHS rank and seed against the same two Covers80 galleries."""
+import argparse
 import json
 import shutil
 import time
@@ -9,7 +10,7 @@ import torch
 
 from music_search.benchmark import METRICS, load_side, measures, rank, retrieve
 from music_search.covers import REGIONS
-from music_search.rank_study import POOLS, RESULTS, SEEDS, VARIANTS, checkpoint
+from music_search.rank_study import CACHE, POOLS, RESULTS, SEEDS, VARIANTS, checkpoint
 from music_search.shs import title
 from music_search.train import MODELS
 
@@ -36,15 +37,44 @@ def prepare(pool, info):
     return tuple(torch.from_numpy(x).cuda() for x in stats), params
 
 
+def archived_rankings(pool, params):
+    """Reuse the original frozen and seed-42 predictions for identical transforms."""
+    scenario, method = (("covers80", "residual") if pool == "filtered"
+                        else ("overlap80", "full_shs"))
+    archived = pd.read_csv(RESULTS.parent / "rankings.csv", float_precision="round_trip")
+    previous = archived[archived.scenario == scenario]
+    matched = {BASELINE: BASELINE}
+    with np.load(MODELS / f"{method}.npz") as reference:
+        if np.array_equal(params["32", 42].numpy(), reference["weights"]):
+            matched[method] = "32"
+    rows = previous[previous.method.isin(matched)].copy()
+    assert len(rows) == 1600 * len(matched)
+    rows["scenario"] = pool
+    rows["method"] = rows.method.map(matched)
+    rows.insert(0, "seed", np.where(rows.method == BASELINE, 0, 42))
+    return rows
+
+
 @torch.inference_mode()
-def evaluate(pool, tracks, info):
+def evaluate(pool, tracks, info, resume=False):
     stats, params = prepare(pool, info)
+    cache = CACHE / f"{pool}_rankings.csv.gz"
+    if resume and cache.exists() and all(
+            cache.stat().st_mtime > checkpoint(pool, v, s).stat().st_mtime for v, s in params):
+        print("Reusing", pool, "rankings", flush=True)
+        return pd.read_csv(cache, float_precision="round_trip")
     sides = [sorted(tracks[tracks.track.str.endswith(s)].track) for s in ("1", "2")]
     assert list(map(len, sides)) == [80, 80]
     data = [load_side(side, stats, False) for side in sides]
-    rows = []
+    previous = archived_rankings(pool, params) if resume else pd.DataFrame()
+    reused = set(zip(previous.method, previous.seed)) if len(previous) else set()
+    if reused:
+        print("Reusing", pool, sorted(reused), flush=True)
+    rows = previous.to_dict("records")
     start = time.monotonic()
     for (name, seed), tensor in [((BASELINE, 0), None), *params.items()]:
+        if (name, seed) in reused:
+            continue
         weights = None if tensor is None else tensor.cuda()
         for i in (0, 1):
             q = data[i][0]
@@ -54,7 +84,9 @@ def evaluate(pool, tracks, info):
                 rows.append(dict(seed=seed, **result))
         if seed in (0, SEEDS[-1]):
             print("Scored", pool, name, round(time.monotonic()-start, 1), "seconds", flush=True)
-    return pd.DataFrame(rows).rename(columns={"scenario": "pool", "method": "variant"})
+    frame = pd.DataFrame(rows).rename(columns={"scenario": "pool", "method": "variant"})
+    frame.to_csv(cache, index=False)
+    return frame
 
 
 def aggregate(frame, info):
@@ -120,10 +152,10 @@ def paired(works, tracks):
     return pd.DataFrame(rows)
 
 
-def run():
+def run(resume=False):
     info = json.loads((RESULTS / "selection.json").read_text(encoding="utf8"))
     tracks = pd.read_csv("assets/covers80.csv")
-    frame = pd.concat([evaluate(pool, tracks, info) for pool in POOLS], ignore_index=True)
+    frame = pd.concat([evaluate(pool, tracks, info, resume) for pool in POOLS], ignore_index=True)
     assert len(frame) == 2 * (1 + len(VARIANTS)*len(SEEDS)) * 1600
     per_seed, summary, works = aggregate(frame, info)
     intervals = paired(works, tracks)
@@ -138,4 +170,6 @@ def run():
 
 
 if __name__ == "__main__":
-    run()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--resume", action="store_true", help="Reuse rankings with unchanged inputs")
+    run(parser.parse_args().resume)

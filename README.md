@@ -84,4 +84,6 @@ uv run --no-sync python -u -m music_search.verify --rank-study
 uv run --no-sync python -m music_search.plot --rank-study
 ```
 
-The intermediate checkpoints are local to `data/rank_study/`. To continue an interrupted training run with unchanged inputs and settings, add `--resume` to the first command. Use `--method rank_filtered` or `--method rank_all` with the search command for the two exported seed-42 models. The earlier `selected` option still loads the original single-seed model.
+The intermediate checkpoints are local to `data/rank_study/`. With unchanged inputs and settings, add `--resume` to the training command to skip complete variants and recover the model, Adam and sampling state after the last saved epoch. Add `--resume` to the benchmark command to reuse complete pool rankings and matching archived predictions. Omit these flags after changing inputs or training settings.
+
+Use `--method rank_filtered` or `--method rank_all` with the search command for the two exported seed-42 models. The earlier `selected` option still loads the original single-seed model.

@@ -1,16 +1,51 @@
-"""Check rank parameterization, model selection and seed-level aggregation."""
+"""Check rank parameterization, recovery, model selection and seed-level aggregation."""
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 import torch
 
 from music_search.metric import DIM
+from music_search import rank_study
 from music_search.rank_benchmark import BASELINE, aggregate, paired
 from music_search.rank_study import EPOCHS, POOLS, SEEDS, VARIANTS, build_model, choose
 
 
 class RankStudyTest(unittest.TestCase):
+    @unittest.skipUnless(torch.cuda.is_available(), "CUDA is required")
+    def test_resume_after_partial_grid(self):
+        def batch(groups, stats, rng):
+            samples = torch.from_numpy(rng.standard_normal((6, 50, DIM), dtype=np.float32)).cuda()
+            yield samples[:, :25], samples.flatten(0, 1), np.arange(0, 301, 50)
+
+        def interrupt(groups, stats, rng):
+            if (Path(directory) / "filtered_42.pt").exists():
+                raise RuntimeError("interrupted")
+            return batch(groups, stats, rng)
+
+        epochs = {"0": 1, "4": 2}
+        stats = torch.zeros(DIM), torch.ones(DIM)
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+                rank_study, "CACHE", Path(directory)), patch.object(
+                rank_study, "VARIANTS", tuple(epochs)):
+            args = ({}, stats, 42, "filtered", epochs)
+            with patch.object(rank_study, "epoch", side_effect=batch):
+                reference = rank_study.fit_grid(*args)
+            with np.load(rank_study.checkpoint("filtered", "4", 42)) as f:
+                expected = f["weights"]
+            with patch.object(rank_study, "epoch", side_effect=interrupt):
+                with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                    rank_study.fit_grid(*args)
+            with patch.object(rank_study, "epoch", side_effect=batch) as batches:
+                resumed = rank_study.fit_grid(*args, resume=True)
+                self.assertEqual(batches.call_count, 1)
+            with np.load(rank_study.checkpoint("filtered", "4", 42)) as f:
+                np.testing.assert_allclose(f["weights"], expected, rtol=0, atol=1e-6)
+            pd.testing.assert_frame_equal(reference, resumed, check_dtype=False)
+
     def test_initialization_and_count(self):
         x = torch.randn(2, DIM)
         for variant in VARIANTS:
