@@ -1,27 +1,16 @@
-#include "catalog.h"
+#include "music/io/npz.h"
 
 #include <archive.h>
 #include <archive_entry.h>
 
-#include <algorithm>
-#include <fstream>
 #include <memory>
-#include <sstream>
 #include <stdexcept>
 #include <string_view>
 
-#include "audio.h"
+#include "music/constants.h"
 
 namespace music {
 namespace {
-
-std::string Field(std::istringstream& line) {
-  std::string result;
-  if (!std::getline(line, result, ',') || result.empty()) {
-    throw std::runtime_error("Malformed Covers80 CSV");
-  }
-  return result;
-}
 
 void Check(archive* file, bool ok) {
   if (!ok) {
@@ -36,8 +25,7 @@ void ReadBytes(archive* file, void* data, size_t bytes) {
 
 // These files contain little-endian, C-contiguous NumPy v1 arrays only.
 template <class T>
-void WriteArray(archive* file, std::string name, std::string shape,
-                const T* data, size_t count) {
+void WriteArray(archive* file, std::string name, std::string shape, const T* data, size_t count) {
   std::string type = sizeof(T) == 4 ? "<f4" : "<i8";
   std::string header("\x93NUMPY\x01\x00\x76\x00", 10);
   header += "{'descr': '" + type + "', 'fortran_order': False, 'shape': (" + shape + "), }";
@@ -45,8 +33,8 @@ void WriteArray(archive* file, std::string name, std::string shape,
   header.resize(127, ' ');
   header += '\n';
   const size_t bytes = count * sizeof(T);
-  std::unique_ptr<archive_entry, decltype(&archive_entry_free)> entry(
-      archive_entry_new(), archive_entry_free);
+  std::unique_ptr<archive_entry, decltype(&archive_entry_free)> entry(archive_entry_new(),
+                                                                      archive_entry_free);
   archive_entry_set_pathname(entry.get(), (name + ".npy").c_str());
   archive_entry_set_filetype(entry.get(), AE_IFREG);
   archive_entry_set_perm(entry.get(), 0644);
@@ -59,43 +47,9 @@ void WriteArray(archive* file, std::string name, std::string shape,
 
 }  // namespace
 
-std::vector<Track> Catalog() {
-  std::ifstream manifest("assets/covers80.csv"), grid("assets/queries.csv");
-  std::string row;
-  if (!std::getline(manifest, row) || !std::getline(grid, row)) {
-    throw std::runtime_error("Run from the repository root with assets/ available");
-  }
-  std::map<std::string, Track> tracks;
-  while (std::getline(manifest, row)) {
-    std::istringstream line(row);
-    std::string id = Field(line);
-    Field(line);
-    std::string name = Field(line);
-    if (id.size() != 4 || id.find_first_not_of("0123456789_") != std::string::npos ||
-        id[2] != '_' || (id[3] != '1' && id[3] != '2') || name[0] == '/' ||
-        name.find("..") != std::string::npos ||
-        !tracks.emplace(id, Track{id, name, {}}).second) {
-      throw std::runtime_error("Invalid track in manifest");
-    }
-  }
-  while (std::getline(grid, row)) {
-    std::istringstream line(row);
-    auto& offsets = tracks.at(Field(line)).offsets;
-    if (std::stoul(Field(line)) != offsets.size()) throw std::runtime_error("Invalid region");
-    offsets.push_back(std::stoll(Field(line)));
-  }
-  std::vector<Track> result;
-  for (auto& [id, track] : tracks) {
-    if (track.offsets.size() != 10) throw std::runtime_error("Incomplete query grid");
-    result.push_back(std::move(track));
-  }
-  if (result.size() != 160) throw std::runtime_error("Incomplete Covers80 manifest");
-  return result;
-}
-
 Arrays ReadNpz(const std::filesystem::path& path, bool load_views) {
-  std::unique_ptr<archive, decltype(&archive_read_free)> handle(
-      archive_read_new(), archive_read_free);
+  std::unique_ptr<archive, decltype(&archive_read_free)> handle(archive_read_new(),
+                                                                archive_read_free);
   auto* file = handle.get();
   archive_read_support_format_zip_seekable(file);
   if (archive_read_open_filename(file, path.c_str(), 65536) != ARCHIVE_OK) {
@@ -143,8 +97,8 @@ Arrays ReadNpz(const std::filesystem::path& path, bool load_views) {
 
 template <class Writer>
 void WriteNpz(const std::filesystem::path& path, Writer write) {
-  std::unique_ptr<archive, decltype(&archive_write_free)> handle(
-      archive_write_new(), archive_write_free);
+  std::unique_ptr<archive, decltype(&archive_write_free)> handle(archive_write_new(),
+                                                                 archive_write_free);
   auto* file = handle.get();
   const auto temp = path.string() + ".tmp";
   Check(file, archive_write_set_format_zip(file) == ARCHIVE_OK);

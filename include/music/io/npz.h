@@ -8,14 +8,6 @@
 
 namespace music {
 
-struct Track {
-  std::string id;
-  std::string name;
-  std::vector<int64_t> offsets;
-};
-
-std::vector<Track> Catalog();
-
 struct Arrays {
   std::map<std::string, std::vector<float>> values;
   std::map<std::string, std::vector<int64_t>> integers;

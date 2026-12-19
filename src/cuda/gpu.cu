@@ -8,22 +8,21 @@ std::vector<Match> Dtw::Run(Blas& blas, const float* query, int count, const flo
   const int rows = count * kFrames;
   offsets.Upload(boundaries.data(), boundaries.size());
   similarities.Reserve(size_t(rows) * frames);
-  blas.Multiply(CUBLAS_OP_T, frames, rows, gallery, query,
-               similarities.data());
+  blas.Multiply(CUBLAS_OP_T, frames, rows, gallery, query, similarities.data());
   std::vector<int> positions(count + 1);
   for (int i = 0; i <= count; ++i) positions[i] = i * kFrames;
   starts.Upload(positions.data(), positions.size());
   matches.Reserve(size_t(count) * songs);
   static_assert(sizeof(Match) == 3 * sizeof(double));
-  ::align<<<dim3(count, songs), 512>>>(
-      similarities.data(), starts.data(), offsets.data(), frames,
-      reinterpret_cast<double*>(matches.data()));
+  Align<<<dim3(count, songs), kAlignmentThreads>>>(similarities.data(), starts.data(),
+                                                   offsets.data(), frames,
+                                                   reinterpret_cast<double*>(matches.data()));
   Check(cudaGetLastError());
   return matches.Download(size_t(count) * songs);
 }
 
-__global__ void Normalize(float* values, const float* mean, const float* stddev,
-                          const float* gains, float* lengths) {
+__global__ void Normalize(float* values, const float* mean, const float* stddev, const float* gains,
+                          float* lengths) {
   __shared__ float sums[kThreads];
   float* row = values + blockIdx.x * kDim;
   int t = threadIdx.x;
@@ -69,7 +68,9 @@ __global__ void Merge(const float* views, float* sequence, int windows) {
 
 struct SearchGpu::Impl {
   explicit Impl(const Metric& metric)
-      : mean(metric.mean), stddev(metric.stddev), weights(metric.weights),
+      : mean(metric.mean),
+        stddev(metric.stddev),
+        weights(metric.weights),
         weight_count(metric.weights.size()) {
     const auto finite = [](float x) { return std::isfinite(x); };
     if (!std::all_of(metric.mean.begin(), metric.mean.end(), finite) ||

@@ -1,7 +1,5 @@
 #pragma once
 
-#include "gpu.h"
-
 #include <cublas_v2.h>
 #include <cuda_runtime.h>
 
@@ -12,11 +10,14 @@
 #include <stdexcept>
 #include <string>
 
-#include "constants.h"
-
-extern "C" __global__ void align(const float*, const int*, const int*, int, double*);
+#include "music/constants.h"
+#include "music/retrieval/gpu.h"
 
 namespace music {
+
+constexpr int kAlignmentThreads = 512;
+__global__ void Align(const float* sim, const int* queries, const int* songs, int stride,
+                      double* out);
 
 inline void Check(cudaError_t status) {
   if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
@@ -67,9 +68,8 @@ class Buffer {
 
 constexpr int kThreads = 256;
 
-
-__global__ void Normalize(float* values, const float* mean, const float* stddev,
-                          const float* gains, float* lengths = nullptr);
+__global__ void Normalize(float* values, const float* mean, const float* stddev, const float* gains,
+                          float* lengths = nullptr);
 
 class Blas {
  public:
@@ -82,12 +82,11 @@ class Blas {
   Blas& operator=(const Blas&) = delete;
 
   // cuBLAS sees each row-major input as a transposed column-major matrix.
-  void Multiply(cublasOperation_t op, int rows, int cols, const float* left,
-                const float* right, float* out, int inner = kDim,
-                cublasOperation_t right_op = CUBLAS_OP_N) {
+  void Multiply(cublasOperation_t op, int rows, int cols, const float* left, const float* right,
+                float* out, int inner = kDim, cublasOperation_t right_op = CUBLAS_OP_N) {
     const float one = 1, zero = 0;
-    Check(cublasSgemm(handle_, op, right_op, rows, cols, inner, &one, left, kDim,
-                      right, kDim, &zero, out, rows));
+    Check(cublasSgemm(handle_, op, right_op, rows, cols, inner, &one, left, kDim, right, kDim,
+                      &zero, out, rows));
   }
 
  private:

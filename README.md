@@ -24,9 +24,27 @@ Pass one or more files to share the loaded model and GPU index. Each must contai
 ./build/music-search search query.wav --start 0 --top 10 --index data/native/mine.idx
 ```
 
+## Project layout
+
+The WSL checkout on `main` is the development copy. Run the programs from the repository root so the relative paths to the model and manifests resolve correctly.
+
+| Directory | Purpose |
+|---|---|
+| [apps](apps) | Command-line parsing and output for `music-search`, `music-encode` and `music-train` |
+| [include/music](include/music) | C++ interfaces, including [SearchEngine](include/music/retrieval/search.h) |
+| [src/audio](src/audio) | Audio decoding, resampling and MERT inference |
+| [src/io](src/io) | Covers80 manifests and NPZ files |
+| [src/cuda](src/cuda) | Normalization, reference fusion, matrix products and subsequence DTW |
+| [src/retrieval](src/retrieval) | Persistent indexes and ranked search |
+| [src/training](src/training) | SHS data loading, sampling, gradients and optimization |
+| [src/evaluation](src/evaluation) | Covers80 feature generation and evaluation |
+| [cmake](cmake) · [tests](tests) · [scripts](scripts) | Dependency setup, GoogleTest cases and benchmark regression checks |
+| [assets](assets) · [models](models) · [results](results) | Fixed inputs, trained metrics and recorded outputs |
+| `data/` · `build/` | Local datasets and runtime models, build products and fetched dependencies. Both directories are ignored by Git. |
+
 ## Build and test
 
-Use an NVIDIA GPU. This checkout was tested with an RTX 4060 Ti, CMake, Ninja, GCC 12, CUDA 12.8, cuBLAS, cuDNN 9, ONNX Runtime GPU 1.22.0, libsndfile with MP3 support, libsoxr and libarchive. Set the CUDA architecture to match your GPU.
+Use an NVIDIA GPU. This checkout was tested with an RTX 4060 Ti, CMake 3.22.1, Ninja, GCC 12, CUDA 12.8, cuBLAS, cuDNN 9, ONNX Runtime GPU 1.22.0, libsndfile with MP3 support, libsoxr and libarchive. Set the CUDA architecture to match your GPU.
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=89
@@ -34,7 +52,22 @@ cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
 ```
 
-The local installations live under `~/.local/opt/`. CMake looks for `cuda-12.8.1`, `onnxruntime-linux-x64-gpu-1.22.0` and `music-search` there. Other machines can set `CMAKE_CUDA_COMPILER`, `ONNXRUNTIME_ROOT` and `MUSIC_DEPS` with CMake's `-D` option. The last directory contains native headers and libraries under `include/` and `lib/`. The build embeds these paths for the CUDA provider.
+### Dependencies
+
+[Dependencies.cmake](cmake/Dependencies.cmake) pins each downloaded archive by version and SHA-256. The first configure needs a network connection for missing archives. CMake stores the sources in `build/_deps/`. To reuse an existing source tree, set the corresponding FetchContent override, such as `-DFETCHCONTENT_SOURCE_DIR_CLI11=/path/to/CLI11`.
+
+| Dependency | Purpose | Acquisition |
+|---|---|---|
+| [CLI11 2.5.0](https://github.com/CLIUtils/CLI11/tree/v2.5.0) | Command names, arguments, validation and help | FetchContent |
+| [rapidcsv 8.84](https://github.com/d99kris/rapidcsv/tree/v8.84) | Covers80 and SHS input tables, including quoted artist names | FetchContent |
+| [GoogleTest 1.17.0](https://github.com/google/googletest/tree/v1.17.0) | Unit tests discovered by CTest | FetchContent when `BUILD_TESTING=ON` |
+| [ONNX Runtime GPU 1.22.0](https://github.com/microsoft/onnxruntime/releases/tag/v1.22.0) | MERT inference | Local SDK or [FetchContent fallback](cmake/OnnxRuntime.cmake) for Linux x86-64 |
+| CUDA 12, cuBLAS and cuDNN 9 | GPU kernels, matrix products and the ONNX CUDA provider | Installed toolkit and runtime libraries |
+| libsndfile, libsoxr and libarchive | Audio decoding, sample rate conversion and ZIP containers for NPZ | Installed headers and libraries |
+
+The local installations live under `~/.local/opt/`. The default paths are `cuda-12.8.1`, `onnxruntime-linux-x64-gpu-1.22.0` and `music-search`. Override them with `-DCMAKE_CUDA_COMPILER=/path/to/nvcc`, `-DONNXRUNTIME_ROOT=/path/to/sdk` and `-DMUSIC_DEPS=/path/to/prefix`. The prefix holds native headers and libraries under `include/` and `lib/`. Use `-DONNXRUNTIME_ROOT=` to explicitly fetch the GPU SDK. The build embeds native library paths for the CUDA provider.
+
+For a smaller build, configure with `-DBUILD_TESTING=OFF` and request only the desired target, for example `cmake --build build --target music-search`. Training from cached SHS features uses no ONNX session. The benchmark measures ranking quality. The [CUDA alignment kernel](src/cuda/alignment.cu) implements the project-specific step constraints and tie breaking.
 
 The local `data/` directory is outside Git. Copy it separately when moving to another machine. Raw audio encoding requires `data/onnx/mert-l9.onnx`. This fixed-shape export of MERT-v1-330M accepts 120,080 mono samples at 24 kHz and produces 25 vectors of 1,024 values. It includes the first nine transformer layers and temporal reduction. Its SHA-256 is `afb783a9691f6151d5c5bd4f10d1ab4327ce3f875a6596c89327ddfe6d9487ba`.
 
@@ -72,7 +105,7 @@ To start from the original audio, use a separate feature directory and index. Th
 
 ## Refit the Dense model
 
-The C++ trainer reads the frozen [SHS split](results/shs_split.csv) and half-precision MERT features in `data/shs/l9/`. Select `filtered` or `all`. The last two arguments are epochs and seed. Use a new output file for each run. The trained weights stay separate from the archived benchmarks.
+The C++ trainer reads the frozen [SHS split](assets/shs_split.csv) and half-precision MERT features in `data/shs/l9/`. Select `filtered` or `all`. The last two arguments are epochs and seed. Use a new output file for each run. The trained weights stay separate from the archived benchmarks.
 
 ```bash
 ./build/music-train filtered data/native/new.npz 7 42

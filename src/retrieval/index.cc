@@ -1,4 +1,4 @@
-#include "index.h"
+#include "music/retrieval/index.h"
 
 #include <algorithm>
 #include <cctype>
@@ -11,7 +11,10 @@
 #include <stdexcept>
 #include <string_view>
 
-#include "audio.h"
+#include "music/audio/encoder.h"
+#include "music/constants.h"
+#include "music/io/npz.h"
+#include "music/retrieval/gpu.h"
 
 namespace fs = std::filesystem;
 
@@ -21,9 +24,9 @@ namespace {
 constexpr std::string_view kMagic = "MERTIDX1";
 
 Metric LoadMetric(const std::string& method) {
-  static const std::set<std::string> supported = {
-      "rank_filtered", "rank_all", "frozen", "frozen_all", "C-L9",
-      "residual", "full_shs", "contrastive", "triplet"};
+  static const std::set<std::string> supported = {"rank_filtered", "rank_all",    "frozen",
+                                                  "frozen_all",    "C-L9",        "residual",
+                                                  "full_shs",      "contrastive", "triplet"};
   std::string file = method;
   if (supported.count(method)) {
     auto name = method;
@@ -137,8 +140,8 @@ void BuildIndex(const fs::path& path, const std::string& method, const fs::path&
   }
   out.close();
   fs::rename(tmp, path);
-  std::cout << "Indexed " << tracks.size() << " recordings, " << total
-            << " frames with " << method << " in " << path << '\n';
+  std::cout << "Indexed " << tracks.size() << " recordings, " << total << " frames with " << method
+            << " in " << path << '\n';
 }
 
 Index LoadIndex(const fs::path& path) {

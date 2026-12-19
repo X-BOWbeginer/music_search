@@ -3,13 +3,9 @@
 #include <memory>
 #include <vector>
 
-namespace music {
+#include "music/metric.h"
 
-struct Metric {
-  std::vector<float> mean;
-  std::vector<float> stddev;
-  std::vector<float> weights;
-};
+namespace music {
 
 struct Match {
   double score;

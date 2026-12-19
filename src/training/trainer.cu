@@ -1,12 +1,11 @@
-#include "train.h"
-
 #include <cuda_fp16.h>
 
 #include <array>
 #include <iostream>
 #include <numeric>
 
-#include "device.cuh"
+#include "cuda/device.cuh"
+#include "music/training/train.h"
 
 namespace music {
 namespace {
@@ -147,8 +146,8 @@ double Mine(const std::vector<Match>& matches, const std::vector<int>& offsets,
 }
 
 // For y = normalize(xW), d(y dot z)/d(xW) = (z - (y dot z)y) / |xW|.
-__global__ void PathGradients(const Cell* cells, const float* x, const float* y,
-                              const float* norms, float* inputs, float* deltas) {
+__global__ void PathGradients(const Cell* cells, const float* x, const float* y, const float* norms,
+                              float* inputs, float* deltas) {
   const auto cell = cells[blockIdx.x / 2];
   const int a = blockIdx.x % 2 ? cell.query : cell.reference;
   const int b = blockIdx.x % 2 ? cell.reference : cell.query;
@@ -160,8 +159,8 @@ __global__ void PathGradients(const Cell* cells, const float* x, const float* y,
   }
 }
 
-__global__ void Adam(float* weights, const float* gradient, float* m, float* v,
-                     float correction1, float correction2) {
+__global__ void Adam(float* weights, const float* gradient, float* m, float* v, float correction1,
+                     float correction2) {
   int i = blockIdx.x * blockDim.x + threadIdx.x;
   float g = gradient[i];
   m[i] = 0.9f * m[i] + 0.1f * g;
@@ -172,8 +171,11 @@ __global__ void Adam(float* weights, const float* gradient, float* m, float* v,
 class Trainer {
  public:
   explicit Trainer(const Metric& metric)
-      : mean_(metric.mean), stddev_(metric.stddev), weights_(metric.weights),
-        moment_(std::vector<float>(kParameters)), variance_(std::vector<float>(kParameters)) {
+      : mean_(metric.mean),
+        stddev_(metric.stddev),
+        weights_(metric.weights),
+        moment_(std::vector<float>(kParameters)),
+        variance_(std::vector<float>(kParameters)) {
     gradient_.Reserve(kParameters);
   }
 
@@ -213,11 +215,12 @@ class Trainer {
     PathGradients<<<pairs, kThreads>>>(cells_.data(), x_.data(), y_.data(), norms_.data(),
                                        inputs_.data(), deltas_.data());
     Check(cudaGetLastError());
-    blas_.Multiply(CUBLAS_OP_N, kDim, kDim, deltas_.data(), inputs_.data(), gradient_.data(),
-                   pairs, CUBLAS_OP_T);
+    blas_.Multiply(CUBLAS_OP_N, kDim, kDim, deltas_.data(), inputs_.data(), gradient_.data(), pairs,
+                   CUBLAS_OP_T);
     ++step_;
     Adam<<<kParameters / kThreads, kThreads>>>(weights_.data(), gradient_.data(), moment_.data(),
-        variance_.data(), 1 - std::pow(0.9, step_), 1 - std::pow(0.999, step_));
+                                               variance_.data(), 1 - std::pow(0.9, step_),
+                                               1 - std::pow(0.999, step_));
     Check(cudaGetLastError());
     return loss;
   }

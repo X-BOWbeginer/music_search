@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "gpu.h"
+#include "music/metric.h"
 
 namespace music {
 
@@ -24,6 +24,7 @@ struct Example {
   const std::vector<uint16_t>* reference;
 };
 
+Works LoadWorks(bool all);
 std::vector<Example> SampleEpoch(const Works& works, std::mt19937& rng);
 Metric Refit(const Works& works, int epochs, unsigned seed);
 

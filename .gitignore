@@ -1,11 +1,11 @@
+/build/
+/data/
+/CMakeUserPresets.json
+*.log
+*.tmp
+.cache/
 .venv/
 .uv-cache/
 __pycache__/
-data/
-*.log
 *.pyc
-.cache/
-*.tmp
 .pytest_cache/
-
-/build/

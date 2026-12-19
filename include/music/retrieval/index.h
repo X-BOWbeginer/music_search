@@ -4,8 +4,8 @@
 #include <string>
 #include <vector>
 
-#include "catalog.h"
-#include "gpu.h"
+#include "music/io/catalog.h"
+#include "music/metric.h"
 
 namespace music {
 

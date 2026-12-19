@@ -1,69 +1,32 @@
 cmake_minimum_required(VERSION 3.22)
-set(LOCAL_PREFIX "$ENV{HOME}/.local/opt")
+if(POLICY CMP0135)
+  cmake_policy(SET CMP0135 NEW)
+endif()
+
+# Use the local WSL toolkit unless the caller selected another compiler.
+set(local_cuda "$ENV{HOME}/.local/opt/cuda-12.8.1")
 if(NOT DEFINED CMAKE_CUDA_COMPILER AND NOT DEFINED ENV{CUDACXX}
-    AND EXISTS "${LOCAL_PREFIX}/cuda-12.8.1/bin/nvcc")
-  set(CMAKE_CUDA_COMPILER "${LOCAL_PREFIX}/cuda-12.8.1/bin/nvcc")
+   AND EXISTS "${local_cuda}/bin/nvcc")
+  set(CMAKE_CUDA_COMPILER "${local_cuda}/bin/nvcc")
 endif()
 project(music_search LANGUAGES CXX CUDA)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CUDA_STANDARD 17)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
-set(MUSIC_DEPS "$ENV{HOME}/.local/opt/music-search" CACHE PATH "Native dependency prefix")
-set(ORT_DEFAULT "$ENV{ONNXRUNTIME_ROOT}")
-if(NOT ORT_DEFAULT)
-  set(ORT_DEFAULT "${LOCAL_PREFIX}/onnxruntime-linux-x64-gpu-1.22.0")
-endif()
-set(ONNXRUNTIME_ROOT "${ORT_DEFAULT}" CACHE PATH "ONNX Runtime GPU distribution")
-get_filename_component(CUDA_BIN_DIR "${CMAKE_CUDA_COMPILER}" DIRECTORY)
-get_filename_component(CUDA_PREFIX "${CUDA_BIN_DIR}" DIRECTORY)
-# The CUDA execution provider loads its own dependencies at runtime.
-set(CMAKE_BUILD_RPATH "${MUSIC_DEPS}/lib;${ONNXRUNTIME_ROOT}/lib;${CUDA_PREFIX}/lib64")
-add_link_options("LINKER:--disable-new-dtags")
-list(PREPEND CMAKE_PREFIX_PATH "${MUSIC_DEPS}" "${ONNXRUNTIME_ROOT}")
-find_path(ORT_INCLUDE onnxruntime_cxx_api.h REQUIRED)
-find_library(ORT_LIBRARY onnxruntime REQUIRED)
-find_library(SNDFILE_LIBRARY sndfile REQUIRED)
-find_library(SOXR_LIBRARY soxr REQUIRED)
-find_library(ARCHIVE_LIBRARY archive REQUIRED)
-find_library(CUBLAS_LIBRARY cublas HINTS "${CUDA_PREFIX}/lib64" REQUIRED)
-find_path(CUBLAS_INCLUDE cublas_v2.h HINTS "${CUDA_PREFIX}/include" REQUIRED)
-
-add_library(features STATIC cpp/audio.cc cpp/catalog.cc)
-target_include_directories(features PUBLIC cpp)
-target_include_directories(features SYSTEM PUBLIC "${ORT_INCLUDE}" "${MUSIC_DEPS}/include")
-target_compile_options(features PRIVATE -Wall -Wextra)
-target_link_libraries(features PUBLIC "${ORT_LIBRARY}" "${SNDFILE_LIBRARY}"
-                                     "${SOXR_LIBRARY}" "${ARCHIVE_LIBRARY}")
-add_executable(music-encode cpp/encode.cc)
-target_link_libraries(music-encode PRIVATE features)
-
-add_library(retrieval STATIC cpp/gpu.cu cpp/alignment.cu)
-target_include_directories(retrieval PUBLIC cpp PRIVATE "${CUBLAS_INCLUDE}")
-target_link_libraries(retrieval PUBLIC "${CUBLAS_LIBRARY}")
-
-add_executable(music-search cpp/main.cc cpp/index.cc)
-target_compile_options(music-search PRIVATE -Wall -Wextra)
-target_link_libraries(music-search PRIVATE features retrieval)
-
-add_executable(music-train cpp/train.cc cpp/learn.cu)
-target_include_directories(music-train PRIVATE "${CUBLAS_INCLUDE}")
-target_link_libraries(music-train PRIVATE features retrieval)
-
 include(CTest)
+include(cmake/Dependencies.cmake)
+
+# ONNX Runtime loads CUDA provider dependencies dynamically on Linux.
+set(CMAKE_BUILD_RPATH "${MUSIC_DEPS}/lib;${onnx_root}/lib;${CUDAToolkit_LIBRARY_DIR}")
+add_link_options("LINKER:--disable-new-dtags")
+add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra>")
+
+add_subdirectory(src)
+add_subdirectory(apps)
 if(BUILD_TESTING)
-  add_executable(native-test tests/native_test.cc)
-  target_link_libraries(native-test PRIVATE features retrieval)
-  add_test(NAME feature_and_retrieval COMMAND native-test)
-  add_test(NAME search_help COMMAND music-search --help)
-  add_test(NAME train_help COMMAND music-train --help)
-  add_test(NAME encode_help COMMAND music-encode --help)
-  set(SAMPLE "data/audio/coversongs/covers32k/A_Whiter_Shade_Of_Pale/annie_lennox+Medusa+03-A_Whiter_Shade_Of_Pale.mp3")
-  if(EXISTS "${CMAKE_SOURCE_DIR}/${SAMPLE}" AND EXISTS "${CMAKE_SOURCE_DIR}/data/native/rank_filtered.idx")
-    add_test(NAME audio_search COMMAND music-search search "${SAMPLE}" --start 2.3805625 --top 1)
-    set_tests_properties(audio_search PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-                         PASS_REGULAR_EXPRESSION "00_1.+2[.]4.7[.]4")
-  endif()
+  add_subdirectory(tests)
 endif()

@@ -1,9 +1,12 @@
+#include "device.cuh"
+
+namespace music {
+
 // One block per query and candidate. Each lane evaluates a possible endpoint.
-extern "C" __global__ void align(const float* sim, const int* queries,
-                                 const int* songs, int stride, double* out) {
-  constexpr int width = 512;
-  __shared__ double cost[3][width];
-  __shared__ int start[3][width], length[3][width];
+__global__ void Align(const float* sim, const int* queries, const int* songs, int stride,
+                      double* out) {
+  __shared__ double cost[3][kAlignmentThreads];
+  __shared__ int start[3][kAlignmentThreads], length[3][kAlignmentThreads];
   int q = blockIdx.x, song = blockIdx.y, t = threadIdx.x;
   int m = queries[q + 1] - queries[q], n = songs[song + 1] - songs[song];
   const float* base = sim + queries[q] * stride + songs[song];
@@ -12,7 +15,7 @@ extern "C" __global__ void align(const float* sim, const int* queries,
 
   // The widest path advances two columns per query step.
   int overlap = 2 * (m - 1);
-  for (int left = 0; left < n; left += width - overlap) {
+  for (int left = 0; left < n; left += kAlignmentThreads - overlap) {
     int j = left + t;
     const float* x = base + j;
     double previous = j < n ? fmax(0., 1. - x[0]) : 1e30;
@@ -59,19 +62,18 @@ extern "C" __global__ void align(const float* sim, const int* queries,
       }
     }
     __syncthreads();
-    if (left + width >= n) break;
+    if (left + kAlignmentThreads >= n) break;
   }
 
   // Break ties by earliest endpoint, as in the CPU implementation.
   cost[0][t] = best;
   start[0][t] = begin;
   length[0][t] = end;
-  for (int step = width / 2; step > 0; step /= 2) {
+  for (int step = kAlignmentThreads / 2; step > 0; step /= 2) {
     __syncthreads();
     if (t < step) {
       int k = t + step;
-      if (cost[0][k] > cost[0][t] ||
-          (cost[0][k] == cost[0][t] && length[0][k] < length[0][t])) {
+      if (cost[0][k] > cost[0][t] || (cost[0][k] == cost[0][t] && length[0][k] < length[0][t])) {
         cost[0][t] = cost[0][k];
         start[0][t] = start[0][k];
         length[0][t] = length[0][k];
@@ -85,3 +87,5 @@ extern "C" __global__ void align(const float* sim, const int* queries,
     dest[2] = length[0][0];
   }
 }
+
+}  // namespace music
