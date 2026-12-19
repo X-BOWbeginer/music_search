@@ -55,8 +55,12 @@ def search_audio(path, start, method):
         begin = round(start * rate)
         if begin < 0 or begin + SECONDS * rate > len(stream):
             raise ValueError("The selected excerpt must contain five seconds of audio")
-        stream.seek(begin)
-        audio = stream.read(SECONDS * rate, dtype="float32", always_2d=True).mean(axis=1)
+        # Decode the MP3 prefix in one call to preserve the bit reservoir.
+        if stream.format != "MP3":
+            stream.seek(begin)
+            begin = 0
+        clip = stream.read(begin + SECONDS * rate, dtype="float32", always_2d=True)
+        audio = clip[begin:].mean(axis=1)
     stats, weights = settings(method)
     query = standardize(query_batch(load_model(), [audio], rate)[0].cpu(), stats)
     if weights is not None:
