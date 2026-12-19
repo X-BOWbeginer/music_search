@@ -2,7 +2,7 @@
 
 ## Primary question
 
-Can a learned similarity function rank an alternate performance above unrelated recordings more often than C-L9? Every query lasts exactly five seconds. A matched comparison changes only the transformation applied to the query and the fused reference frames. The encoder stays frozen and all methods use the same subsequence DTW scoring rule.
+Can a learned similarity function rank an alternate performance above unrelated recordings more often than C-L9? Each query in the primary benchmark lasts exactly five seconds. A matched comparison changes only the transformation applied to the query and the fused reference frames. The MERT encoder stays frozen and all MERT variants use the same subsequence DTW scoring rule. A separate [CoverHunter comparison](#coverhunter-comparison) evaluates complete retrieval systems.
 
 ## Source separation
 
@@ -97,3 +97,23 @@ Each epoch records training loss, mean minibatch gradient norm, change from the 
 We use two fixed checkpoints for the transfer comparison. Epoch 7 follows the earlier SHS decision for Dense and epoch 30 measures the effect of prolonged training. Each checkpoint searches the same 1,600 Covers80 queries with method C. The 40-work run differs from the 50-work refit in the rank study in training set, calibration and sampling. Earlier experiments influenced the pipeline, so Covers80 remains a transfer check on a familiar collection.
 
 We evaluate the change from 24 to 40 works at fixed update counts, plus smaller increments and the change from epoch 7 to 30. For each query work we average the paired differences over its excerpts and the three seeds. Paired 95% percentile intervals resample works with replacement 10,000 times, retaining the original gallery and training runs. SHS has only ten validation works and Covers80 has 80. Neither interval estimates uncertainty over new training sets. Comparisons beyond the main 24-to-40 contrast at epoch 7 are exploratory.
+
+## CoverHunter comparison
+
+We use the [published implementation and pretrained generator](https://github.com/Liu-Feng-deeplearning/CoverHunter/tree/8ab82d040f779195ff652afbc624aa3fce2ea6b0#evaluation) at revision `8ab82d04` and checkpoint `g_00000040`. The authors report SHS100K training with Covers80 excluded. We did not independently reconstruct their training set. The [input loader](../music_search/hunter_features.py) pins both SHA-256 checksums. All CoverHunter weights stay frozen.
+
+For each [query timestamp](../assets/queries.csv), the input is the same 80,000 mono samples at 16 kHz used before MERT resampling. Each crop is independently peak-normalized and transformed by the published PyCqt code at a 40 ms hop. The index builder also transforms each complete reference. The model uses 96 frequency bins, averages consecutive non-overlapping triples of frames and outputs one 128-dimensional vector per block. We normalize each vector to unit length and rank recordings by the maximum cosine over query and reference block pairs.
+
+The published configuration uses 135-second blocks with a 135-second hop. It always retains the first block, pads short inputs at −100 dB and retains subsequent blocks only when their end falls strictly before the recording ends. That yields 225 reference blocks covering 75.74% of the combined duration. The local variants use every 125-frame reference window on a 25-frame hop plus the last valid window, giving 39,482 windows. Each window uses the full recording's CQT with the window maximum shifted to 0 dB. Only the gallery can use surrounding waveform context.
+
+| Mode | Query input | Reference input |
+|---|---|---|
+| `padded` | 125 frames plus 3,250 padding frames | Published blocks |
+| `repeat` | Repeat 125 frames 27 times | Published blocks |
+| `direct` | 125 frames, leaving 41 complete triples | Published blocks |
+| `local` | Same as direct | Five-second windows with 41 complete triples |
+| `local-repeat` | Same as repeat | Each five-second window repeated 27 times |
+
+The last four modes are our exploratory adaptations. Repetition happens before averaging triples. All five modes use identical galleries, target labels, ties and metrics. The extra `whole` check uses the published block rule for both sides and one query per recording. We exclude it from the five-second comparison. We evaluate recording retrieval only. A winning block does not establish a correct time alignment.
+
+The [benchmark](../music_search/hunter_benchmark.py) checks each timestamp against the manifest and cached MERT inputs. It checks reference starts against the upstream cutter and compares the score matrices and first choices for every search using the published reference blocks against the upstream scorer. It also checks the target rank and winner of each replayed MERT run against the [rank study](../results/rank_study/rankings.csv.gz). The [paired intervals](../results/coverhunter/paired.csv) subtract CoverHunter from the mean of the three title-filtered Dense runs, average the 20 queries within each work and resample 80 works with replacement 10,000 times. These intervals condition on the training runs and galleries. They are descriptive for the best of several configurations selected on Covers80.

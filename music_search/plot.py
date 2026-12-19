@@ -1,4 +1,4 @@
-"""Plot the original comparison and the SHS rank study on Covers80."""
+"""Plot the Covers80 comparisons and SHS training studies."""
 import argparse
 import json
 
@@ -174,15 +174,62 @@ def plot_dynamics(directory):
     plt.close(fig)
 
 
+def plot_coverhunter():
+    directory = OUTPUT / "coverhunter"
+    hunter = pd.read_csv(directory / "rankings.csv.gz")
+    mert = pd.read_csv(OUTPUT / "rank_study" / "rankings.csv.gz")
+    mert = mert[mert.pool == "filtered"]
+    dense = mert[mert.variant == "dense"]
+    local = hunter[hunter.method == "local-repeat"]
+    orange = "#B25317"
+    fig, (left, right) = plt.subplots(1, 2, figsize=(12, 5.1))
+    fig.subplots_adjust(left=.065, right=.975, bottom=.22, top=.72, wspace=.25)
+    fig.text(.065, .912, "Five-second cover retrieval", color=NAVY, fontsize=17, weight="bold")
+    fig.text(.065, .853, "Covers80    /    1,600 queries    /    80 candidates    /    "
+             "Dense scores averaged over three title-filtered runs", color=NAVY, fontsize=10)
+    scaling_axis(left, "Recall by rank")
+    k = np.arange(1, 11)
+    for frame, name, color in [
+            (dense, "Dense", TEAL), (mert[mert.variant == "C-L9"], "Frozen C-L9", NAVY),
+            (local, "CoverHunter, repeated windows", orange),
+            (hunter[hunter.method == "padded"], "CoverHunter, padded", "#77869D")]:
+        rates = (frame["rank"].to_numpy()[:, None] <= k).mean(0)
+        left.plot(k, rates, marker="o", markersize=4, lw=2, label=name, color=color)
+    left.set_xticks(k)
+    left.set_ylim(0, .8)
+    left.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
+    left.legend(loc="upper left", bbox_to_anchor=(-.03, -.13), ncol=2, frameon=False,
+                labelcolor=NAVY, fontsize=9)
+    scaling_axis(right, "R@1 difference in percentage points by work")
+
+    def by_work(frame):
+        return frame["rank"].eq(1).groupby(frame.track.str[:2]).mean()
+
+    delta = (100 * (by_work(dense) - by_work(local))).sort_values().round(6)
+    right.bar(np.arange(len(delta)), delta, color=np.where(delta < 0, orange, TEAL), width=.84)
+    right.axhline(0, color=NAVY, lw=.8)
+    right.set_xlim(-1, len(delta))
+    right.set_xticks([])
+    right.text(0, -.20, "Dense minus CoverHunter with repeated windows", transform=right.transAxes,
+               color=NAVY, fontsize=10)
+    right.text(0, -.30, f"Dense leads on {(delta > 0).sum()} works, ties on {(delta == 0).sum()} "
+               f"and trails on {(delta < 0).sum()}.", transform=right.transAxes, color=NAVY)
+    fig.savefig(directory / "comparison.png", dpi=150)
+    plt.close(fig)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--rank-study", action="store_true")
     mode.add_argument("--scaling", action="store_true")
+    mode.add_argument("--coverhunter", action="store_true")
     args = parser.parse_args()
     if args.rank_study:
         plot_ranks()
     elif args.scaling:
         plot_scaling()
+    elif args.coverhunter:
+        plot_coverhunter()
     else:
         run()

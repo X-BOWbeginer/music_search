@@ -8,6 +8,8 @@ Search the Covers80 recordings with a five-second audio clip. The frozen C-L9 sy
 
 The [earlier single-seed comparison](results/covers80.png) used a fixed rank of 32 and the same title-filtered SHS normalization. It raised R@1 from 35.81% to 46.69%, R@10 from 59.25% to 66.19% and MRR from 0.4353 to 0.5365.
 
+On the same queries, the strongest of [five CoverHunter configurations](docs/final_report.md#11-coverhunter-on-the-same-five-second-queries) reached 22.56% R@1, 49.88% R@10 and 0.3230 MRR. With whole recordings as queries, the published checkpoint reached 91.88% R@1 in a separate check.
+
 ## Directory guide
 
 | Path | Contents |
@@ -103,3 +105,22 @@ uv run --no-sync python -m music_search.plot --scaling
 ```
 
 Training resumes from completed epochs under `data/scaling/`. Keep the inputs and settings unchanged when resuming. Add `--cpu-cache` to the first command if GPU memory is limited. Each local snapshot contains a Dense matrix and all validation ranks. The [epoch log](results/scaling/training.csv) records optimization and validation measures. The [summary](results/scaling/summary.csv) compares checkpoints at epochs 7 and 30 across both collections.
+
+## Run CoverHunter locally
+
+Use the PowerShell environment above with `data/covers80.tgz` in place. The first command installs optional dependencies. The build verifies the upstream code and pretrained checkpoint and caches the index in `data/coverhunter/`. It needs no SHS features or new training.
+
+```powershell
+uv sync --frozen --extra coverhunter
+uv run --no-sync python -u -m music_search.coverhunter --build
+uv run --no-sync python -m music_search.coverhunter .\song.mp3 --start 15 --mode local-repeat --top 5
+```
+
+The search command ranks all 160 recordings. It prints the winning reference block in seconds. Use the default `padded` for the published block settings or `local-repeat` for the strongest five-second adaptation in this experiment. The [protocol](docs/benchmark.md#coverhunter-comparison) explains all five modes.
+
+To replay the matched benchmark, first complete the Covers80 cache and the rank study above. Evaluation checks every query offset and replays the three Dense refits in each training pool plus the title-filtered frozen control. See [scores](results/coverhunter/metrics.csv), [paired differences](results/coverhunter/paired.csv) and [the chart](results/coverhunter/comparison.png).
+
+```powershell
+uv run --no-sync python -u -m music_search.hunter_benchmark
+uv run --no-sync python -m music_search.plot --coverhunter
+```

@@ -280,3 +280,33 @@ With 24 works, every seed lost first-place hits on Covers80 between epochs 7 and
 Expanding beyond 40 works merits a larger trial. A useful next comparison would use 100, 200 and 500 title-filtered works and an independent validation gallery. Keep a matched update budget and check the effect of additional training separately. Only ten works supplied validation queries here. The transfer check used Covers80, which also informed earlier design choices. Both evaluations included one relevant recording per query. With several relevant versions in the gallery, first-hit recall and reciprocal rank would use the earliest relevant version.
 
 The [per-epoch log](../results/scaling/training.csv), [scores by seed](../results/scaling/by_seed.csv), [summary](../results/scaling/summary.csv) and [paired comparisons](../results/scaling/paired.csv) cover all sizes. We checked the parameter changes against 450 saved matrices and recomputed scores from 135,000 [SHS validation ranks](../results/scaling/validation_ranks.csv.gz) and 48,000 [Covers80 ranks](../results/scaling/covers80.csv.gz). A separate [CPU replay](../results/scaling/audit.csv) reproduced the target ranks, first-place predictions and winning intervals for 24 sampled Covers80 searches.
+
+## 11. CoverHunter on the same five-second queries
+
+How much of our advantage comes from giving the search engine a chance to match a short passage? We ran the [published CoverHunter checkpoint](https://github.com/Liu-Feng-deeplearning/CoverHunter/tree/8ab82d040f779195ff652afbc624aa3fce2ea6b0#evaluation) with its standard block settings and four adaptations. Every row below uses the same 1,600 five-second queries. Each ranks 80 recordings from the opposite side of Covers80, with exactly one correct performance and no copy of the query recording.
+
+| System | R@1 | R@5 | R@10 | MRR |
+|---|---:|---:|---:|---:|
+| **Dense, title-filtered SHS, three-run mean** | **49.81%** | 62.54% | 69.56% | **0.5662** |
+| Dense, exported seed 42 | 49.31% | 62.75% | 69.81% | 0.5636 |
+| Dense, all eligible SHS works, three-run mean | 51.19% | 64.54% | 70.96% | 0.5807 |
+| Frozen C-L9, same calibration | 35.81% | 50.13% | 59.25% | 0.4353 |
+| CoverHunter, padded query against 135 s blocks | 3.00% | 9.75% | 17.69% | 0.0918 |
+| CoverHunter, direct query against 135 s blocks | 3.88% | 12.31% | 21.94% | 0.1058 |
+| CoverHunter, repeated query against 135 s blocks | 5.69% | 17.56% | 27.44% | 0.1323 |
+| CoverHunter, direct five-second windows on both sides | 20.88% | 36.81% | 48.63% | 0.3009 |
+| CoverHunter, repeated five-second windows on both sides | 22.56% | 40.88% | 49.88% | 0.3230 |
+
+**Reference length mattered.** Holding the repeated query fixed, replacing 135-second reference blocks with repeated five-second windows raised CoverHunter R@1 from 5.69% to 22.56%. Each repeat uses the same audio evidence. The local search also covers the ends of recordings that the published block rule skips, so the gain combines shorter context and wider coverage. With the direct input, the same change raised R@1 from 3.88% to 20.88%.
+
+**The gap remained after that change.** The strongest CoverHunter adaptation ranked the target first 361 times. The three title-filtered Dense runs averaged 797 first-place hits, a difference of 436 per 1,600 queries. The paired R@1 difference was **27.25 percentage points** with a 95% interval of **22.79 to 31.58**. R@10 improved by 19.69 points with an interval of 15.48 to 23.77. MRR improved by 0.2432 with an interval of 0.2034 to 0.2821. These descriptive intervals resample works and use unrounded scores. All five CoverHunter settings and earlier design decisions used this familiar collection. The all-works result includes potential training overlap, so we use the title-filtered comparison throughout.
+
+For the deployed seed-42 model, both methods ranked the correct version first on 282 queries. Dense alone succeeded on 507, the strongest CoverHunter adaptation alone succeeded on 79 and both missed on 732. This overlap leaves room to study whether their scores provide complementary information.
+
+![Recall at ranks one through ten and the R@1 difference for each of 80 works.](../results/coverhunter/comparison.png)
+
+*Figure 9. Dense led the strongest CoverHunter adaptation on 71 works, tied on three and trailed on six. Each work contributes ten excerpts in each direction. The Dense curve averages the three runs without combining their predictions.*
+
+**Whole recordings give a different result.** With full recordings as inputs on both sides, CoverHunter placed the correct performance first for 147 of 160 queries (91.88% R@1, 96.88% R@10, 0.9394 MRR). This separate check demonstrates that the published model can recognize covers in these galleries when it has long context. The five-second results support our choice of retrieval pipeline for short excerpts. They leave whole-song comparisons, the contribution of each encoder and the accuracy of predicted playback positions open.
+
+The [protocol](benchmark.md#coverhunter-comparison) gives preprocessing and evaluation details. The [metrics](../results/coverhunter/metrics.csv), [query rankings](../results/coverhunter/rankings.csv.gz) and [paired differences](../results/coverhunter/paired.csv) contain all five settings. Across the searches using the published reference blocks, our maximum absolute cosine difference from the upstream scorer was below 0.000001 and every first choice agreed. The frozen MERT run and six Dense reruns reproduced all 11,200 archived target ranks and first choices.

@@ -48,8 +48,7 @@ def index(stats, weights):
         yield row.name, np.load(file, mmap_mode="r")
 
 
-def search_audio(path, start, method):
-    torch.set_num_threads(2)
+def read_clip(path, start):
     with sf.SoundFile(path) as stream:
         rate = stream.samplerate
         begin = round(start * rate)
@@ -61,6 +60,12 @@ def search_audio(path, start, method):
             begin = 0
         clip = stream.read(begin + SECONDS * rate, dtype="float32", always_2d=True)
         audio = clip[begin:].mean(axis=1)
+    return audio, rate
+
+
+def search_audio(path, start, method):
+    torch.set_num_threads(2)
+    audio, rate = read_clip(path, start)
     stats, weights = settings(method)
     query = standardize(query_batch(load_model(), [audio], rate)[0].cpu(), stats)
     if weights is not None:
