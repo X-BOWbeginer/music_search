@@ -237,3 +237,46 @@ Dense again had the highest mean R@1, R@10 and MRR. It averaged 819 first-place 
 The average difference was modest. The 62 matching titles accounted for 19 of the 22 additional first-place hits per run. The remaining 18 titles gave an uncertain estimate. The larger training pool also changed calibration and increased updates per epoch from 99 to 132, so the comparison cannot tell us how much of the gain came from exposure to the test repertoire. We use **49.81% R@1, 69.56% R@10 and 0.5662 MRR** as the primary title-filtered result.
 
 The [filtered](../results/rank_study/filtered.csv) and [full](../results/rank_study/all.csv) tables include standard deviations. We verified the metrics from all [99,200 query rankings](../results/rank_study/rankings.csv.gz). An independent [CPU replay](../results/rank_study/audit.csv) checked 2,560 song scores for 32 sampled rankings and reproduced every target rank, winner and winning interval. This checks computation. The dataset still lacks labels for passage location.
+
+## 10. Does a larger training set help?
+
+Section 9 increased the number of training works, introduced matching titles, changed normalization and increased the number of optimizer steps. To separate some of those effects, we trained Dense on five nested subsets of the title-filtered SHS data. For each of three seeds, we added works to the same initial 24 and kept their normalization statistics throughout. Every run used 99 updates per epoch. The [protocol](benchmark.md#training-set-size-and-optimization) describes the controls and sampling.
+
+The earlier Dense validation result determined our primary checkpoint, epoch 7. Each model had received exactly 693 updates. Moving from 24 to 40 works improved SHS validation MRR by 0.0194 and Covers80 MRR by 0.0271. The direction was consistent across all three seeds on both collections. On Covers80, the larger training set put the correct song first on **47 more queries per run** on average. The gain was 2.94 percentage points, with a paired 95% interval of 1.96 to 3.88 points.
+
+| Training works | SHS R@1 | SHS R@10 | SHS MRR | Covers80 R@1 | Covers80 R@10 | Covers80 MRR |
+|---:|---:|---:|---:|---:|---:|---:|
+| 24 | 32.11% | 58.67% | 0.4071 | 45.13% | 65.63% | 0.5212 |
+| 28 | 33.22% | 59.89% | 0.4184 | 46.15% | 66.17% | 0.5324 |
+| 32 | 31.67% | 60.44% | 0.4095 | 47.04% | 67.58% | 0.5407 |
+| 36 | 34.00% | 59.89% | 0.4213 | 47.69% | 67.23% | 0.5453 |
+| 40 | 33.67% | 60.00% | 0.4265 | 48.06% | 67.29% | 0.5484 |
+
+![SHS validation and Covers80 MRR by number of training works after seven and thirty epochs.](../results/scaling/scaling.png)
+
+*Figure 7. Each point averages three independent runs. Error bars give the sample standard deviation over seeds. The paired intervals in the text resample whole query works, holding the seeds and gallery fixed.*
+
+The gain from the last four works was smaller. At epoch 7, Covers80 R@1 increased by 0.38 points from 36 to 40 works, with an interval from −0.31 to +1.04 points. This leaves the size of the next gain uncertain. Each added work also brought its recordings, so the experiment measures expanding the repertoire together with its performances.
+
+### 10.1 What the weights reveal
+
+We measured the size of each update relative to the previous epoch with the Frobenius norm of the matrix difference divided by the previous matrix norm. At epoch 7, this was 12.21% for 24 works and 12.22% for 40. By epoch 30 the values were still close at 10.04% and 10.26%. Very similar changes in the matrix accompanied different retrieval outcomes.
+
+![Training loss, validation loss, validation MRR, gradient norm and two weight displacement measures over 30 epochs.](../results/scaling/dynamics.png)
+
+*Figure 8. Training loss fell across all sizes. With 24 works, the validation loss began to rise while the training loss continued falling. The bottom panels show why weight movement alone gave little guidance about generalization.*
+
+| Works | Epoch | Training loss | SHS validation loss | SHS MRR | Covers80 R@1 | Covers80 R@10 | Covers80 MRR |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 24 | 7 | 1.395 | 1.937 | 0.4071 | 45.13% | 65.63% | 0.5212 |
+| 24 | 30 | 1.107 | 2.032 | 0.3941 | 42.98% | 63.33% | 0.5013 |
+| 40 | 7 | 1.451 | 1.848 | 0.4265 | 48.06% | 67.29% | 0.5484 |
+| 40 | 30 | 1.268 | 1.855 | 0.4348 | 48.65% | 68.04% | 0.5565 |
+
+With 24 works, every seed lost first-place hits on Covers80 between epochs 7 and 30. The mean drop was 2.15 points, consistent with overfitting. With 40 works, R@1 rose 0.58 points over the same period, with an interval of −0.44 to +1.60 points. Most of the wider separation at epoch 30 came from the loss of accuracy in the 24-work runs.
+
+### 10.2 Implications for expanding SHS
+
+Expanding beyond 40 works merits a larger trial. A useful next comparison would use 100, 200 and 500 title-filtered works and an independent validation gallery. Keep a matched update budget and check the effect of additional training separately. Only ten works supplied validation queries here. The transfer check used Covers80, which also informed earlier design choices. Both evaluations included one relevant recording per query. With several relevant versions in the gallery, first-hit recall and reciprocal rank would use the earliest relevant version.
+
+The [per-epoch log](../results/scaling/training.csv), [scores by seed](../results/scaling/by_seed.csv), [summary](../results/scaling/summary.csv) and [paired comparisons](../results/scaling/paired.csv) cover all sizes. We checked the parameter changes against 450 saved matrices and recomputed scores from 135,000 [SHS validation ranks](../results/scaling/validation_ranks.csv.gz) and 48,000 [Covers80 ranks](../results/scaling/covers80.csv.gz). A separate [CPU replay](../results/scaling/audit.csv) reproduced the target ranks, first-place predictions and winning intervals for 24 sampled Covers80 searches.

@@ -94,6 +94,8 @@ Use `--method rank_filtered` or `--method rank_all` with the search command for 
 
 The [scaling protocol](docs/benchmark.md#training-set-size-and-optimization) uses 24 to 40 training works at a fixed update budget. With the same SHS and Covers80 caches, run these commands in sequence.
 
+At 693 updates, increasing the training set from 24 to 40 works improved Covers80 R@1 by 2.94 percentage points and MRR by 0.0271. See the [learning curves](results/scaling/scaling.png) and [weight and loss trajectories](results/scaling/dynamics.png).
+
 ```powershell
 uv run --no-sync python -u -m music_search.scaling
 uv run --no-sync python -u -m music_search.scaling_results
