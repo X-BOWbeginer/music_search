@@ -24,7 +24,30 @@ On the same queries, the strongest of [five CoverHunter configurations](docs/fin
 
 ## Environment
 
-Use Python 3.11 on Windows x64 with uv and an NVIDIA GPU. Run the commands from the repository root in PowerShell. The lock file pins PyTorch for CUDA 12.8. CuPy uses the CUDA libraries distributed with PyTorch.
+Use Python 3.11, uv and an NVIDIA GPU. The lock file supports Linux x86-64 and Windows x64 with PyTorch for CUDA 12.8.
+
+### Linux and WSL 2
+
+Run these commands in Bash from the repository root. On WSL, keep the checkout on the Linux filesystem. The Linux virtual environment is independent of the Windows one.
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+uv sync --locked --extra coverhunter
+source scripts/activate-linux.sh
+python -m unittest discover -s tests -v
+```
+
+For subsequent sessions, run `source scripts/activate-linux.sh` from the repository root. The script exposes the environment's NVIDIA libraries to CuPy and native tools. For an existing migrated cache, no data download, feature extraction or retraining is required.
+
+```bash
+python -m music_search.search query.wav --start 0 --method rank_filtered --top 5
+```
+
+The optional native toolchain uses `$HOME/.local/opt/cuda-12.8.1` for the CUDA compiler and `$HOME/.local/opt/onnxruntime-linux-x64-gpu-1.22.0` for ONNX Runtime C++. Set `CUDA_HOME` and `ONNXRUNTIME_ROOT` before sourcing the script to use other installations. The Python environment supplies cuBLAS and cuDNN. The native development tools are installed separately from uv.
+
+### Windows
+
+Run the commands from the repository root in PowerShell. CuPy uses the CUDA libraries distributed with PyTorch.
 
 ```powershell
 uv sync --frozen
