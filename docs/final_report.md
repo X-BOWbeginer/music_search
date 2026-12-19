@@ -175,3 +175,65 @@ With the same contrastive loss, adding the rank-32 correction raised R@1 from 38
 Title filtering can miss alternate titles. We also used Covers80 during earlier system design. These results support the learned metric on this collection. They leave open how well it handles entirely new repertoires, a listener humming from memory or the precise location of the intended passage.
 
 The [benchmark protocol](benchmark.md) documents the sampling and training rules. The [metrics](../results/metrics.csv), [per-query rankings](../results/rankings.csv) and [paired intervals](../results/paired.csv) contain the full results.
+
+## 9. How large should the correction be?
+
+The earlier experiment set the residual rank to 32 as a starting point. We repeated the comparison at eight ranks from 4 to 512, alongside diagonal gains alone (rank 0) and a directly trained 1,024 by 1,024 matrix (Dense). The rank limits the correction to the diagonal transformation. Every method still produces 1,024 coordinates per frame for the same search index.
+
+Each method saw the same sequence of training excerpts within a seed. We used three seeds and selected a common epoch per method on SHS. Dense won the [validation comparison](../results/rank_study/selection.json) at epoch 7 with mean MRR 0.4314. Rank 256 and rank 512 were nearly tied at 0.4186 and 0.4185. We fixed this selection before either Covers80 comparison.
+
+We evaluated each fitted model separately on the same 1,600 five-second queries. The tables below average the metrics of three runs. Each frozen control uses its pool's normalization and needs one run. [Individual scores](../results/rank_study/by_seed.csv) show how the results vary with the training seed.
+
+### 9.1 Training on 50 title-filtered works
+
+| Method | Epoch | R@1 | R@5 | R@10 | MRR |
+|---|---:|---:|---:|---:|---:|
+| C-L9 | — | 35.81% | 50.13% | 59.25% | 0.4353 |
+| Rank 0 | 6 | 38.58% | 53.29% | 61.17% | 0.4636 |
+| Rank 4 | 8 | 41.00% | 55.46% | 63.25% | 0.4865 |
+| Rank 8 | 8 | 43.46% | 57.85% | 64.31% | 0.5074 |
+| Rank 16 | 8 | 45.29% | 59.69% | 65.13% | 0.5252 |
+| Rank 32 | 8 | 46.60% | 60.13% | 66.19% | 0.5354 |
+| Rank 64 | 7 | 47.19% | 60.44% | 66.77% | 0.5427 |
+| Rank 128 | 7 | 48.33% | 61.46% | 67.83% | 0.5517 |
+| Rank 256 | 8 | 48.38% | 61.29% | 67.67% | 0.5500 |
+| Rank 512 | 7 | 48.35% | 61.48% | 68.19% | 0.5521 |
+| **Dense** | **7** | **49.81%** | **62.54%** | **69.56%** | **0.5662** |
+
+Dense ranked the correct recording first on 789, 799 and 803 queries across the three seeds. That averages **797 first-place hits**, compared with 573 for the frozen control. Relative to rank 32, Dense gained 3.21 percentage points of R@1, with a 95% interval of 2.02 to 4.35 points when resampling whole works. The corresponding gain in R@10 was 3.38 points. The [paired comparisons](../results/rank_study/paired.csv) condition on the three seeds.
+
+Rank 128, 256 and 512 all gave R@1 within 0.05 percentage points of one another. Doubling the rank beyond 128 had little effect on first-place retrieval in this pool. Rank 512 has 1,049,600 trainable parameters and Dense has 1,048,576. Dense improved R@1 by 1.46 points over rank 512 at nearly identical parameter counts. The parameterizations and optimizer settings differ, so this observation alone cannot explain why Dense performed better.
+
+### 9.2 Training on all 116 eligible works
+
+| Method | Epoch | R@1 | R@5 | R@10 | MRR |
+|---|---:|---:|---:|---:|---:|
+| C-L9 | — | 35.56% | 50.25% | 59.06% | 0.4346 |
+| Rank 0 | 6 | 38.52% | 53.27% | 61.17% | 0.4634 |
+| Rank 4 | 8 | 42.38% | 57.27% | 64.00% | 0.4999 |
+| Rank 8 | 8 | 43.96% | 58.23% | 65.25% | 0.5126 |
+| Rank 16 | 8 | 46.02% | 60.02% | 66.90% | 0.5340 |
+| Rank 32 | 8 | 48.19% | 61.54% | 68.29% | 0.5507 |
+| Rank 64 | 7 | 48.58% | 62.31% | 68.42% | 0.5564 |
+| Rank 128 | 7 | 48.96% | 63.58% | 70.10% | 0.5632 |
+| Rank 256 | 8 | 50.79% | 63.71% | 70.35% | 0.5746 |
+| Rank 512 | 7 | 50.60% | 63.60% | 70.50% | 0.5735 |
+| **Dense** | **7** | **51.19%** | **64.54%** | **70.96%** | **0.5807** |
+
+Dense again had the highest mean R@1, R@10 and MRR. It averaged 819 first-place hits, 48 more than rank 32 and 22 more than Dense trained on the filtered pool. For this larger training pool, rank 256 and 512 came within 0.6 percentage points of Dense on R@1.
+
+![Mean first-place and top-ten recall by rank for the filtered and full SHS pools. Both curves flatten at higher ranks. Dense has the highest mean in both panels.](../results/rank_study/ranks.png)
+
+*Figure 6. Each marker reports one benchmark. Error bars show the sample standard deviation across seeds. The independent points at either end show frozen C-L9 and the direct dense matrix.*
+
+### 9.3 How much does the training pool matter?
+
+| Dense, all minus filtered | Works | R@1 change | Paired 95% interval | R@10 change |
+|---|---:|---:|---:|---:|
+| All Covers80 titles | 80 | +1.38 pp | +0.29 to +2.46 pp | +1.40 pp |
+| Title matches SHS | 62 | +1.53 pp | +0.27 to +2.80 pp | +1.83 pp |
+| No title match | 18 | +0.83 pp | −1.02 to +2.78 pp | −0.09 pp |
+
+The average difference was modest. The 62 matching titles accounted for 19 of the 22 additional first-place hits per run. The remaining 18 titles gave an uncertain estimate. The larger training pool also changed calibration and increased updates per epoch from 99 to 132, so the comparison cannot tell us how much of the gain came from exposure to the test repertoire. We use **49.81% R@1, 69.56% R@10 and 0.5662 MRR** as the primary title-filtered result.
+
+The [filtered](../results/rank_study/filtered.csv) and [full](../results/rank_study/all.csv) tables include standard deviations. We verified the metrics from all [99,200 query rankings](../results/rank_study/rankings.csv.gz). An independent [CPU replay](../results/rank_study/audit.csv) checked 2,560 song scores for 32 sampled rankings and reproduced every target rank, winner and winning interval. This checks computation. The dataset still lacks labels for passage location.

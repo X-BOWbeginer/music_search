@@ -4,7 +4,9 @@ Search the Covers80 recordings with a five-second audio clip. The frozen C-L9 sy
 
 [Project report](docs/final_report.md) · [Benchmark protocol](docs/benchmark.md) · [Recorded metrics](results/metrics.csv) · [SHS model selection](models/selection.json)
 
-**Result on 1,600 five-second Covers80 queries.** The residual metric selected on SHS raised R@1 from 35.81% to 46.69%, R@10 from 59.25% to 66.19% and MRR from 0.4353 to 0.5365. Both systems used the same normalization fitted on 50 SHS works after excluding potential title overlaps. [See the paired comparison](results/covers80.png).
+**Results on 1,600 five-second Covers80 queries.** SHS validation selected a directly trained dense matrix. In the [three-seed study](docs/final_report.md#9-how-large-should-the-correction-be), it reached 49.81% R@1, 69.56% R@10 and 0.5662 MRR with title filtering. Using all eligible SHS works, including matching titles, gave 51.19% R@1, 70.96% R@10 and 0.5807 MRR. [See both benchmarks](results/rank_study/ranks.png).
+
+The [earlier single-seed comparison](results/covers80.png) used a fixed rank of 32 and the same title-filtered SHS normalization. It raised R@1 from 35.81% to 46.69%, R@10 from 59.25% to 66.19% and MRR from 0.4353 to 0.5365.
 
 ## Directory guide
 

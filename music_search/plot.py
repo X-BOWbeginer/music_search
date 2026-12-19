@@ -8,7 +8,7 @@ import pandas as pd
 
 matplotlib.use("Agg")
 from matplotlib import pyplot as plt
-from matplotlib.ticker import PercentFormatter
+from matplotlib.ticker import MultipleLocator, PercentFormatter
 
 from music_search.train import MODELS, OUTPUT
 
@@ -70,7 +70,7 @@ def plot_ranks():
     labels = tables[0].variant.replace({"dense": "Dense"}).tolist()
     chosen = np.flatnonzero(tables[0].selected).item()
     fig, axes = plt.subplots(1, 2, figsize=(13.6, 5.0))
-    fig.subplots_adjust(left=.056, right=.985, bottom=.23, top=.74, wspace=.16)
+    fig.subplots_adjust(left=.056, right=.985, bottom=.23, top=.71, wspace=.16)
     fig.text(.056, .889, "How much does the residual rank matter?",
              fontsize=18, weight="bold", color=NAVY)
     fig.text(.056, .814, "Covers80   /   1,600 five-second queries   /   80 candidates",
@@ -90,6 +90,7 @@ def plot_ranks():
         ax.tick_params(length=0, pad=7, colors=NAVY)
         ax.set_xticks(range(len(labels)), labels, fontsize=9)
         ax.set_xlim(-.55, len(labels)-.45)
+        ax.yaxis.set_major_locator(MultipleLocator(.02))
         ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
         ax.set_title(title, fontsize=12, loc="left", color=NAVY, weight="bold", pad=9)
         ax.set_xlabel("Residual rank", color=NAVY, labelpad=9)
