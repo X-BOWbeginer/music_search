@@ -1,40 +1,67 @@
-# Short-passage music search
+# Five-second cover song retrieval
 
-[Experiments 1–4](report.md) · [Experiment 5](frame_processing/report.md) · [Experiment 6](layer_scan/report.md) · [Offline benchmark explorer](results/benchmark.html) · [Earlier configurations](results/tables.md) · [Short-query metrics](results/test_metrics.csv) · [Layer and whole-track metrics](results/probe_metrics.csv)
+Search the Covers80 recordings with a five-second audio clip. The frozen C-L9 system uses MERT-v1-330M layer 9, development-set Z-scores, uniform fusion of overlapping five-second windows at one-second intervals and constrained subsequence DTW. It returns a ranked list with a suggested playback interval for each recording.
 
-The first six experiments use the same Covers80 split, crop centers and MERT-v1-330M checkpoint. [Experiment 7](shs_transfer/report.md) applies the frozen settings to a small external SHS100K sample. Run all commands from this directory on Windows x64 with Python 3.11, uv and a CUDA 12.8 compatible NVIDIA driver.
+[Project report](docs/final_report.md) · [Benchmark protocol](docs/benchmark.md) · [Recorded metrics](results/metrics.csv) · [SHS model selection](models/selection.json)
 
-| Experiment | Representation | Results |
-|---|---|---|
-| [A–D · Frame search](frame_search/README.md) | MERT, CENS, coordinate selection and mixed representations matched by sliding cosine or subsequence DTW | [Chinese report](frame_search/report.md) · [Baseline metrics](frame_search/results/metrics.csv) · [DTW extension](frame_search/results/probe_metrics.csv) |
-| [E–J · Segment search](segment_search/README.md) | MERIT heads and raw MERT on mean-pooled windows | [Chinese report](segment_search/report.md) · [Comparison](segment_search/results/comparison.csv) |
-| [K–M · Multi-segment search](multi_search/README.md) | Symmetric 2.5, 5 and 10 s windows at three overlaps, with sliding cosine, FAISS offset voting and DTW | [Original 5 s report](multi_search/report.md) · [Length study](multi_search/length_report.md) · [Metrics](multi_search/results/length_metrics.csv) |
-| [4 · MERT probes](mert_probe/README.md) | Cross-version consistency of layers, coordinates and learned directions, with synthetic pitch-order controls | [Chinese report](mert_probe/report.md) · [Results](mert_probe/results/directions.csv) |
-| [5 · Frame post-processing](frame_processing/README.md) | Single layers, R512 and all 24,576 dimensions with centering, scaling, PCA and whitening before DTW | [Chinese report](frame_processing/report.md) · [Metrics](frame_processing/results/metrics.csv) |
-| [6 · Layer scan](layer_scan/README.md) | All 24 layers before and after standardization, with shared and independent DTW paths for layer combinations | [Chinese report](layer_scan/report.md) · [Metrics](layer_scan/results/metrics.csv) |
-| [7 · External transfer](shs_transfer/README.md) | SHS100K-A2A, 50 query works with 60 candidates, fixed Covers80 parameters | [Chinese report](shs_transfer/report.md) · [Metrics](shs_transfer/results/metrics.csv) |
-| [8 · Specialist models](experiment8/README.md) | Compare local alignment with MERIT, CoverHunter and Discogs-VINet | [Report](experiment8/report.md) · [Metrics](experiment8/results/metrics.csv) |
-| [9 · Whole-recording inference](experiment9/README.md) | Evaluate one-pass MERT encoding for recordings and queries | [Report](experiment9/report.md) · [Metrics](experiment9/results/metrics.csv) |
-| [10 · Encoder context](experiment10/README.md) | Compare reference duration, routing and fusion | [Report](experiment10/report.md) · [Metrics](experiment10/results/metrics.csv) |
-| [11 · Multiple time origins](experiment11/README.md) | Five-second queries, shifted MERT windows and four ways of combining them | [Report](experiment11/report.md) · [Metrics](experiment11/results/metrics.csv) |
-| [12 · Single layers for method C](experiment12/README.md) | Compare L5 through L11 independently using five time origins and a one-origin control | [Report](experiment12/report.md) · [Metrics](experiment12/results/metrics.csv) |
-| [13 · Half-second reference hop](experiment13/report.md) | C-L9 with exact 0.5 s window starts and the same 5 Hz index | [Report](experiment13/report.md) · [Metrics](experiment13/results/metrics.csv) |
-| [14 · Triplet learning](experiment14/README.md) | Learn 1,024 frame weights on SHS and evaluate five-second queries by held-out work | [Report](experiment14/report.md) · [Metrics](experiment14/results/metrics.csv) · [Weights](experiment14/results/weights.npy) |
+## Directory guide
 
-## Setup
+| Path | Contents |
+|---|---|
+| [music_search](music_search) | Audio preparation, encoder, C-L9 search, metric learning, evaluation and verification |
+| [assets](assets) | Covers80 pairs, query timestamps, frozen legacy calibration and regression ranks |
+| [models](models) | Reusable learned transformations and the selection made on SHS |
+| [results](results) | Splits, training history, rankings, paired intervals and CPU replay |
+| [tests](tests) | Deterministic grid, path, sampling and gradient tests |
+| [docs](docs) | Report, project proposal, course handouts and editable PlantUML figures |
+| `data/` | Local recordings, pinned MERT, SHS Parquet shards, feature caches and search index. Excluded from Git. |
 
-Reproduction order is A–D, E–J, K–M including the length sweep, experiment 4, the [frame DTW extension](frame_search/README.md), [experiment 5](frame_processing/README.md), [experiment 6](layer_scan/README.md) and the [consolidated benchmark](results/README.md). The extension and experiment 5 use the development selection from experiment 4.
+## Environment
 
-The existing workspace already contains the environment, downloads and feature caches. On a fresh checkout run the following commands once.
+Use Python 3.11 on Windows x64 with uv and an NVIDIA GPU. Run the commands from the repository root in PowerShell. The lock file pins PyTorch for CUDA 12.8. CuPy uses the CUDA libraries distributed with PyTorch.
 
 ```powershell
-uv sync --locked --link-mode copy
-uv run --no-sync python download.py
-uv run --no-sync python dataset.py
-uv run --no-sync python -m segment_search.heads
-uv run --no-sync python -m unittest -v
+uv sync --frozen
+$env:OPENBLAS_NUM_THREADS='1'
+$env:OMP_NUM_THREADS='1'
+$env:CUDA_PATH="$PWD/.venv/Lib/site-packages/torch"
+$env:PATH="$env:CUDA_PATH/lib;$env:PATH"
+$env:PYTORCH_CUDA_ALLOC_CONF='backend:cudaMallocAsync'
+uv run --no-sync python -m unittest discover -s tests -v
 ```
 
-[tracks.csv](tracks.csv) holds the canonical manifest. Its column `starts` contains three centers in 16 kHz samples per recording. The first two ID digits identify the song pair. The suffix identifies the official recording list.
+## Run a search
 
-Each experiment writes to its own `results/`. For paired comparisons, E–J reads the frame predictions and K–M reads predictions from both earlier experiments. Reproduce them in that order if the prediction files are missing. Keep `data/` local. It contains shared audio and weights, frame caches, `segment_search/means/` and `multi_search/`. Rebuild affected caches after changing the model or preprocessing code.
+With the local caches available, supply a file readable by libsndfile and the start time of a five-second excerpt. The first search builds a local index for that parameter set. The search command considers all 160 recordings, so it can also return the source recording. The benchmark uses a separate opposite-side gallery for every query.
+
+```powershell
+uv run --no-sync python -m music_search.search "query.wav" --start 0 --top 5
+uv run --no-sync python -m music_search.search "query.wav" --method selected
+```
+
+The default `C-L9` uses the original frozen calibration. The `selected` option loads the method chosen by validation on SHS and its own SHS calibration. For a matched comparison, use the benchmark tables.
+
+## Rebuild inputs and train
+
+The commands skip available feature files. Keep the data directory local. Rebuild the relevant caches after changing the checkpoint, sample rate, crop schedule or encoder settings.
+
+```powershell
+uv run --no-sync python -m music_search.inputs
+uv run --no-sync python -u -m music_search.download
+uv run --no-sync python -u -m music_search.shs
+uv run --no-sync python -u -m music_search.covers
+uv run --no-sync python -u -m music_search.train
+```
+
+The input command checks the model and Covers80 archive against pinned checksums. The downloader fetches the [SHS100K-A2A corpus and labels](https://huggingface.co/datasets/Wissam42/SHS100K-A2A/tree/c03fd2822b509053a25b42b8cbdbd582e683e736) plus [recording metadata](https://github.com/NovaFrost/SHS100K/tree/afabd073ebb71b4e0f75a70c2d44beb4888ccb26). It skips the duplicate query audio. Each of the 52 corpus files is validated against its published SHA-256. The SHS encoder can run concurrently with the downloader using `--wait`.
+
+## Reproduce the benchmark
+
+The benchmark consumes the saved model files and the Covers80 features. Training and evaluation have separate entry points. Evaluation never updates model parameters.
+
+```powershell
+uv run --no-sync python -u -m music_search.benchmark
+uv run --no-sync python -u -m music_search.verify
+```
+
+See [the protocol](docs/benchmark.md) for overlap handling, model selection, query counts and the historical comparison. The Git tag `pre-consolidation` identifies the research code snapshot before the workspace cleanup. Raw audio and large intermediate tensors are outside version control.

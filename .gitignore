@@ -5,3 +5,5 @@ data/
 *.log
 *.pyc
 .cache/
+*.tmp
+.pytest_cache/
