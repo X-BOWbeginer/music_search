@@ -48,6 +48,7 @@ Audio ReadAudio(const std::filesystem::path& path, double start_seconds) {
 }
 
 std::vector<float> Resample(const float* samples, size_t count, int rate) {
+  if (rate <= 0 || !samples || !count) throw std::invalid_argument("Invalid audio input");
   if (rate == kRate) return {samples, samples + count};
   std::vector<float> result((count * kRate + rate - 1) / rate + 64);
   auto quality = soxr_quality_spec(SOXR_HQ, 0);
@@ -100,7 +101,8 @@ void Encoder::Query(const Audio& audio, int64_t offset, float* output) {
 
 std::vector<float> Encoder::Views(const Audio& audio) {
   auto signal = Resample(audio.samples.data(), audio.samples.size(), audio.rate);
-  const size_t count = (signal.size() / (kRate / kFps) + kFps - 1) / kFps;
+  const size_t frames = audio.samples.size() * kFps / audio.rate;
+  const size_t count = (frames + kFps - 1) / kFps;
   signal.resize(signal.size() + kInput);
   std::vector<float> views(count * kElements);
   for (size_t i = 0; i < count; ++i) {

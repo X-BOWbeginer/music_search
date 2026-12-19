@@ -40,7 +40,7 @@ target_link_libraries(features PUBLIC "${ORT_LIBRARY}" "${SNDFILE_LIBRARY}"
 add_executable(music-encode cpp/encode.cc)
 target_link_libraries(music-encode PRIVATE features)
 
-add_library(retrieval STATIC cpp/gpu.cu music_search/alignment.cu)
+add_library(retrieval STATIC cpp/gpu.cu cpp/alignment.cu)
 target_include_directories(retrieval PUBLIC cpp PRIVATE "${CUBLAS_INCLUDE}")
 target_link_libraries(retrieval PUBLIC "${CUBLAS_LIBRARY}")
 
@@ -48,11 +48,22 @@ add_executable(music-search cpp/main.cc cpp/index.cc)
 target_compile_options(music-search PRIVATE -Wall -Wextra)
 target_link_libraries(music-search PRIVATE features retrieval)
 
+add_executable(music-train cpp/train.cc cpp/learn.cu)
+target_include_directories(music-train PRIVATE "${CUBLAS_INCLUDE}")
+target_link_libraries(music-train PRIVATE features retrieval)
+
 include(CTest)
 if(BUILD_TESTING)
   add_executable(native-test tests/native_test.cc)
   target_link_libraries(native-test PRIVATE features retrieval)
   add_test(NAME feature_and_retrieval COMMAND native-test)
   add_test(NAME search_help COMMAND music-search --help)
+  add_test(NAME train_help COMMAND music-train --help)
   add_test(NAME encode_help COMMAND music-encode --help)
+  set(SAMPLE "data/audio/coversongs/covers32k/A_Whiter_Shade_Of_Pale/annie_lennox+Medusa+03-A_Whiter_Shade_Of_Pale.mp3")
+  if(EXISTS "${CMAKE_SOURCE_DIR}/${SAMPLE}" AND EXISTS "${CMAKE_SOURCE_DIR}/data/native/rank_filtered.idx")
+    add_test(NAME audio_search COMMAND music-search search "${SAMPLE}" --start 2.3805625 --top 1)
+    set_tests_properties(audio_search PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+                         PASS_REGULAR_EXPRESSION "00_1.+2[.]4.7[.]4")
+  endif()
 endif()

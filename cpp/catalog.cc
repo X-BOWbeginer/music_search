@@ -106,7 +106,7 @@ Arrays ReadNpz(const std::filesystem::path& path, bool load_views) {
   int status;
   while ((status = archive_read_next_header(file, &entry)) == ARCHIVE_OK) {
     std::string key = std::filesystem::path(archive_entry_pathname(entry)).stem();
-    if (!load_views && key == "views") continue;
+    if ((!load_views && key == "views") || key == "sha256") continue;
     unsigned char prefix[10];
     ReadBytes(file, prefix, sizeof(prefix));
     Check(file, std::string_view(reinterpret_cast<char*>(prefix), 8) ==
@@ -126,6 +126,13 @@ Arrays ReadNpz(const std::filesystem::path& path, bool load_views) {
       auto& values = arrays.integers[key];
       values.resize(bytes / 8);
       ReadBytes(file, values.data(), bytes);
+    } else if (key == "frames" && header.find("'<f2'") != std::string::npos) {
+      Check(file, bytes % 2 == 0);
+      arrays.half_frames.resize(bytes / 2);
+      ReadBytes(file, arrays.half_frames.data(), bytes);
+    } else if (key == "active" && header.find("'|b1'") != std::string::npos) {
+      arrays.active.resize(bytes);
+      ReadBytes(file, arrays.active.data(), bytes);
     } else {
       throw std::runtime_error("Unsupported dtype in " + path.string() + " " + key);
     }
@@ -134,9 +141,8 @@ Arrays ReadNpz(const std::filesystem::path& path, bool load_views) {
   return arrays;
 }
 
-void WriteFeatures(const std::filesystem::path& path, const std::vector<float>& views,
-                   int64_t frames, const std::vector<float>& queries,
-                   const std::vector<int64_t>& offsets) {
+template <class Writer>
+void WriteNpz(const std::filesystem::path& path, Writer write) {
   std::unique_ptr<archive, decltype(&archive_write_free)> handle(
       archive_write_new(), archive_write_free);
   auto* file = handle.get();
@@ -144,14 +150,31 @@ void WriteFeatures(const std::filesystem::path& path, const std::vector<float>& 
   Check(file, archive_write_set_format_zip(file) == ARCHIVE_OK);
   Check(file, archive_write_zip_set_compression_store(file) == ARCHIVE_OK);
   Check(file, archive_write_open_filename(file, temp.c_str()) == ARCHIVE_OK);
-  const auto blocks = std::to_string(views.size() / kElements);
-  const auto crops = std::to_string(offsets.size());
-  WriteArray(file, "views", blocks + ", 25, 1024", views.data(), views.size());
-  WriteArray(file, "frames", "", &frames, 1);
-  WriteArray(file, "queries", crops + ", 25, 1024", queries.data(), queries.size());
-  WriteArray(file, "offsets", crops + ",", offsets.data(), offsets.size());
+  write(file);
   Check(file, archive_write_close(file) == ARCHIVE_OK);
   std::filesystem::rename(temp, path);
+}
+
+void WriteMetric(const std::filesystem::path& path, const std::vector<float>& mean,
+                 const std::vector<float>& stddev, const std::vector<float>& weights) {
+  WriteNpz(path, [&](archive* file) {
+    WriteArray(file, "mean", "1024,", mean.data(), mean.size());
+    WriteArray(file, "std", "1024,", stddev.data(), stddev.size());
+    WriteArray(file, "weights", "1024, 1024", weights.data(), weights.size());
+  });
+}
+
+void WriteFeatures(const std::filesystem::path& path, const std::vector<float>& views,
+                   int64_t frames, const std::vector<float>& queries,
+                   const std::vector<int64_t>& offsets) {
+  const auto blocks = std::to_string(views.size() / kElements);
+  const auto crops = std::to_string(offsets.size());
+  WriteNpz(path, [&](archive* file) {
+    WriteArray(file, "views", blocks + ", 25, 1024", views.data(), views.size());
+    WriteArray(file, "frames", "", &frames, 1);
+    WriteArray(file, "queries", crops + ", 25, 1024", queries.data(), queries.size());
+    WriteArray(file, "offsets", crops + ",", offsets.data(), offsets.size());
+  });
 }
 
 }  // namespace music

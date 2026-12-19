@@ -1,149 +1,85 @@
 # Five-second cover song retrieval
 
-Search the Covers80 recordings with a five-second audio clip. The frozen C-L9 system uses MERT-v1-330M layer 9, development-set Z-scores, uniform fusion of overlapping five-second windows at one-second intervals and constrained subsequence DTW. It returns a ranked list with a suggested playback interval for each recording.
+Find another performance of a song from five seconds of audio. The Linux implementation uses C++17, CUDA and ONNX Runtime. Audio decoding, MERT layer 9 inference, index construction, Dense training, matching and evaluation run without a Python interpreter.
 
-[Project report](docs/final_report.md) · [Benchmark protocol](docs/benchmark.md) · [Recorded metrics](results/metrics.csv) · [SHS model selection](models/selection.json)
+[Project report](docs/final_report.md) · [Protocol](docs/benchmark.md) · [Native comparison](results/native/README.md) · [Three-seed study](results/rank_study/ranks.png)
 
-**Results on 1,600 five-second Covers80 queries.** SHS validation selected a directly trained dense matrix. In the [three-seed study](docs/final_report.md#9-how-large-should-the-correction-be), it reached 49.81% R@1, 69.56% R@10 and 0.5662 MRR with title filtering. Using all eligible SHS works, including matching titles, gave 51.19% R@1, 70.96% R@10 and 0.5807 MRR. [See both benchmarks](results/rank_study/ranks.png).
+## Search in WSL
 
-The [earlier single-seed comparison](results/covers80.png) used a fixed rank of 32 and the same title-filtered SHS normalization. It raised R@1 from 35.81% to 46.69%, R@10 from 59.25% to 66.19% and MRR from 0.4353 to 0.5365.
+The migrated Ubuntu 22.04 checkout contains the model, local data, compiled binaries and a ready-to-use title-filtered Dense index. Run commands from the Linux project root. The example uses the first query from the benchmark manifest.
 
-On the same queries, the strongest of [five CoverHunter configurations](docs/final_report.md#11-coverhunter-on-the-same-five-second-queries) reached 22.56% R@1, 49.88% R@10 and 0.3230 MRR. With whole recordings as queries, the published checkpoint reached 91.88% R@1 in a separate check.
+```bash
+cd ~/web_search_engine/final
+./build/music-search search \
+  "data/audio/coversongs/covers32k/A_Whiter_Shade_Of_Pale/annie_lennox+Medusa+03-A_Whiter_Shade_Of_Pale.mp3" \
+  --start 2.3805625 --top 5
+```
 
-## Directory guide
+The first hit should be `00_1`, at 2.4–7.4 seconds. Interactive search includes all 160 recordings, including the recording used as the query. The benchmark excludes that side of the collection. The reported interval identifies the best alignment on a 0.2-second grid. Covers80 provides no ground truth for the interval.
 
-| Path | Contents |
+Pass one or more files to share the loaded model and GPU index. Each must contain at least five seconds after the chosen start time. To index your own MP3, WAV, FLAC or Ogg recordings, give the new index its own path.
+
+```bash
+./build/music-search build --folder ~/Music --index data/native/mine.idx
+./build/music-search search query.wav --start 0 --top 10 --index data/native/mine.idx
+```
+
+## Build and test
+
+Use an NVIDIA GPU. This checkout was tested with an RTX 4060 Ti, CMake, Ninja, GCC 12, CUDA 12.8, cuBLAS, cuDNN 9, ONNX Runtime GPU 1.22.0, libsndfile with MP3 support, libsoxr and libarchive. Set the CUDA architecture to match your GPU.
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=89
+cmake --build build --parallel 4
+ctest --test-dir build --output-on-failure
+```
+
+The local installations live under `~/.local/opt/`. CMake looks for `cuda-12.8.1`, `onnxruntime-linux-x64-gpu-1.22.0` and `music-search` there. Other machines can set `CMAKE_CUDA_COMPILER`, `ONNXRUNTIME_ROOT` and `MUSIC_DEPS` with CMake's `-D` option. The last directory contains native headers and libraries under `include/` and `lib/`. The build embeds these paths for the CUDA provider.
+
+The local `data/` directory is outside Git. Copy it separately when moving to another machine. Raw audio encoding requires `data/onnx/mert-l9.onnx`. This fixed-shape export of MERT-v1-330M accepts 120,080 mono samples at 24 kHz and produces 25 vectors of 1,024 values. It includes the first nine transformer layers and temporal reduction. Its SHA-256 is `afb783a9691f6151d5c5bd4f10d1ab4327ce3f875a6596c89327ddfe6d9487ba`.
+
+## Rebuild and evaluate
+
+```bash
+./build/music-search build
+./build/music-search benchmark --output build/filtered.csv
+./build/music-search build --method rank_all
+./build/music-search benchmark --index data/native/rank_all.idx --output build/all.csv
+bash scripts/check-native.sh --all-seeds
+```
+
+The default build uses the original `data/covers/` feature cache. Each reference gets five-second windows at one-second intervals. The system standardizes and normalizes each view, sums coincident frames, normalizes again, and applies the chosen metric. Each query has a single five-second context with 80 zero samples of right support. The CUDA implementation ranks recordings by constrained subsequence DTW. The index stores the metric, track names and one fused frame sequence per track. It must fit in GPU memory with the model and search buffers.
+
+| Build method | Metric |
 |---|---|
-| [music_search](music_search) | Audio preparation, encoder, C-L9 search, metric learning, evaluation and verification |
-| [assets](assets) | Covers80 pairs, query timestamps, frozen legacy calibration and regression ranks |
-| [models](models) | Reusable learned transformations and the selection made on SHS |
-| [results](results) | Splits, training history, rankings, paired intervals and CPU replay |
-| [tests](tests) | Deterministic grid, path, sampling and gradient tests |
-| [docs](docs) | Report, project proposal, course handouts and editable PlantUML figures |
-| `data/` | Local recordings, pinned MERT, SHS Parquet shards, feature caches and search index. Excluded from Git. |
+| `rank_filtered` (default) | Seed 42 Dense, trained on 50 SHS works after title filtering |
+| `rank_all` | Seed 42 Dense, all 116 eligible SHS works including title matches |
+| `frozen`, `frozen_all` | Corresponding SHS Z-scores without a learned transform |
+| `C-L9` | Earlier Covers80 development calibration |
+| `triplet`, `contrastive`, `residual`, `full_shs` | Earlier saved transformations |
+| `path/to/model.npz` | Explicit checkpoint with mean, standard deviation and weights. Supply `--index`. |
 
-## Environment
+Named methods build `data/native/METHOD.idx`. Pass an explicit `--index` to search or benchmark any non-default index. The regression script compares target ranks, winners, intervals and scores to the archived predictions. The default script checks seed 42 and both frozen controls. The optional `--all-seeds` also reads the local `data/rank_study/` checkpoints.
 
-Use Python 3.11, uv and an NVIDIA GPU. The lock file supports Linux x86-64 and Windows x64 with PyTorch for CUDA 12.8.
-
-### Linux and WSL 2
-
-Run these commands in Bash from the repository root. On WSL, keep the checkout on the Linux filesystem. The Linux virtual environment is independent of the Windows one.
+To start from the original audio, use a separate feature directory and index. The encoder resumes existing files. Use a fresh directory when changing inputs or the encoder.
 
 ```bash
-export PATH="$HOME/.local/bin:$PATH"
-uv sync --locked --extra coverhunter
-source scripts/activate-linux.sh
-python -m unittest discover -s tests -v
+./build/music-encode
+./build/music-search build --features data/native/features --index data/native/onnx.idx
+./build/music-search benchmark --features data/native/features \
+  --index data/native/onnx.idx --output build/reencoded.csv
 ```
 
-For subsequent sessions, run `source scripts/activate-linux.sh` from the repository root. The script exposes the environment's NVIDIA libraries to CuPy and native tools. For an existing migrated cache, no data download, feature extraction or retraining is required.
+## Refit the Dense model
+
+The C++ trainer reads the frozen [SHS split](results/shs_split.csv) and half-precision MERT features in `data/shs/l9/`. Select `filtered` or `all`. The last two arguments are epochs and seed. Use a new output file for each run. The trained weights stay separate from the archived benchmarks.
 
 ```bash
-python -m music_search.search query.wav --start 0 --method rank_filtered --top 5
+./build/music-train filtered data/native/new.npz 7 42
+./build/music-search build --method data/native/new.npz --index data/native/new.idx
+./build/music-search benchmark --index data/native/new.idx --output build/new.csv
 ```
 
-The optional native toolchain uses `$HOME/.local/opt/cuda-12.8.1` for the CUDA compiler and `$HOME/.local/opt/onnxruntime-linux-x64-gpu-1.22.0` for ONNX Runtime C++. Set `CUDA_HOME` and `ONNXRUNTIME_ROOT` before sourcing the script to use other installations. The Python environment supplies cuBLAS and cuDNN. The native development tools are installed separately from uv.
+Each run recomputes the per-coordinate mean and variance and starts from the identity matrix. Each batch contains 24 distinct works. The objective contrasts a positive version against the five hardest negatives at temperature 0.05. Adam updates the shared matrix at a learning rate of 0.0005. Every selected path is checked against GPU DTW. The C++ sampler uses `std::mt19937`. A seed identifies an experiment within this implementation. Use the original checkpoints to reproduce the published project tables.
 
-### Windows
-
-Run the commands from the repository root in PowerShell. CuPy uses the CUDA libraries distributed with PyTorch.
-
-```powershell
-uv sync --frozen
-$env:OPENBLAS_NUM_THREADS='1'
-$env:OMP_NUM_THREADS='1'
-$env:CUDA_PATH="$PWD/.venv/Lib/site-packages/torch"
-$env:PATH="$env:CUDA_PATH/lib;$env:PATH"
-$env:PYTORCH_CUDA_ALLOC_CONF='backend:cudaMallocAsync'
-uv run --no-sync python -m unittest discover -s tests -v
-```
-
-## Run a search
-
-With the local caches available, supply a file readable by libsndfile and the start time of a five-second excerpt. The first search builds a local index for that parameter set. The search command considers all 160 recordings, so it can also return the source recording. The benchmark uses a separate opposite-side gallery for every query.
-
-```powershell
-uv run --no-sync python -m music_search.search "query.wav" --start 0 --top 5
-uv run --no-sync python -m music_search.search "query.wav" --method selected
-```
-
-The default `C-L9` uses the original frozen calibration. The `selected` option loads the method chosen by validation on SHS and its own SHS calibration. For a matched comparison, use the benchmark tables.
-
-## Rebuild inputs and train
-
-The commands skip available feature files. Keep the data directory local. Rebuild the relevant caches after changing the checkpoint, sample rate, crop schedule or encoder settings.
-
-```powershell
-uv run --no-sync python -m music_search.inputs
-uv run --no-sync python -u -m music_search.download
-uv run --no-sync python -u -m music_search.shs
-uv run --no-sync python -u -m music_search.covers
-uv run --no-sync python -u -m music_search.train
-```
-
-The input command checks the model and Covers80 archive against pinned checksums. The downloader fetches the [SHS100K-A2A corpus and labels](https://huggingface.co/datasets/Wissam42/SHS100K-A2A/tree/c03fd2822b509053a25b42b8cbdbd582e683e736) plus [recording metadata](https://github.com/NovaFrost/SHS100K/tree/afabd073ebb71b4e0f75a70c2d44beb4888ccb26). It skips the duplicate query audio. Each of the 52 corpus files is validated against its published SHA-256. The SHS encoder can run concurrently with the downloader using `--wait`.
-
-On the reference RTX 4060 Ti, downloading SHS took 4 min 48 s, building the SHS features took 28 min 26 s and building Covers80 features took about 14 min. Those stages ran concurrently. Once the features were cached, model selection and all refits took 4 min 39 s. The three GPU benchmark tables took another 24 s. To reuse the features, start at `music_search.train`.
-
-## Reproduce the benchmark
-
-The benchmark consumes the saved model files and the Covers80 features. Training and evaluation have separate entry points. Evaluation never updates model parameters.
-
-```powershell
-uv run --no-sync python -u -m music_search.benchmark
-uv run --no-sync python -u -m music_search.verify
-uv run --no-sync python -m music_search.plot
-```
-
-See [the protocol](docs/benchmark.md) for overlap handling, model selection, query counts and the historical comparison. The Git tag `pre-consolidation` identifies the research code snapshot before the workspace cleanup. Raw audio and large intermediate tensors are outside version control.
-
-## Reproduce the rank study
-
-This follow-up compares diagonal gains, eight residual ranks and a direct dense matrix in two training pools. See the [title-filtered benchmark](results/rank_study/filtered.csv), [all-recording benchmark](results/rank_study/all.csv) and [paired differences](results/rank_study/paired.csv). The same SHS validation decision governs both tables.
-
-After preparing the inputs above, run the following commands. The first step refits 60 models and uses the cached embeddings. The second step scores the fixed Covers80 queries. Model selection uses only SHS validation scores.
-
-```powershell
-uv run --no-sync python -u -m music_search.rank_study
-uv run --no-sync python -u -m music_search.rank_benchmark
-uv run --no-sync python -u -m music_search.verify --rank-study
-uv run --no-sync python -m music_search.plot --rank-study
-```
-
-The intermediate checkpoints are local to `data/rank_study/`. With unchanged inputs and settings, add `--resume` to the training command to skip complete variants and recover the model, Adam and sampling state after the last saved epoch. Add `--resume` to the benchmark command to reuse complete pool rankings and matching archived predictions. Omit these flags after changing inputs or training settings.
-
-Use `--method rank_filtered` or `--method rank_all` with the search command for the two exported seed-42 models. The earlier `selected` option still loads the original single-seed model.
-
-## Reproduce the training size study
-
-The [scaling protocol](docs/benchmark.md#training-set-size-and-optimization) uses 24 to 40 training works at a fixed update budget. With the same SHS and Covers80 caches, run these commands in sequence.
-
-At 693 updates, increasing the training set from 24 to 40 works improved Covers80 R@1 by 2.94 percentage points and MRR by 0.0271. See the [learning curves](results/scaling/scaling.png) and [weight and loss trajectories](results/scaling/dynamics.png).
-
-```powershell
-uv run --no-sync python -u -m music_search.scaling
-uv run --no-sync python -u -m music_search.scaling_results
-uv run --no-sync python -m music_search.plot --scaling
-```
-
-Training resumes from completed epochs under `data/scaling/`. Keep the inputs and settings unchanged when resuming. Add `--cpu-cache` to the first command if GPU memory is limited. Each local snapshot contains a Dense matrix and all validation ranks. The [epoch log](results/scaling/training.csv) records optimization and validation measures. The [summary](results/scaling/summary.csv) compares checkpoints at epochs 7 and 30 across both collections.
-
-## Run CoverHunter locally
-
-Use the PowerShell environment above with `data/covers80.tgz` in place. The first command installs optional dependencies. The build verifies the upstream code and pretrained checkpoint and caches the index in `data/coverhunter/`. It needs no SHS features or new training.
-
-```powershell
-uv sync --frozen --extra coverhunter
-uv run --no-sync python -u -m music_search.coverhunter --build
-uv run --no-sync python -m music_search.coverhunter .\song.mp3 --start 15 --mode local-repeat --top 5
-```
-
-The search command ranks all 160 recordings. It prints the winning reference block in seconds. Use the default `padded` for the published block settings or `local-repeat` for the strongest five-second adaptation in this experiment. The [protocol](docs/benchmark.md#coverhunter-comparison) explains all five modes.
-
-To replay the matched benchmark, first complete the Covers80 cache and the rank study above. Evaluation checks every query offset and replays the three Dense refits in each training pool plus the title-filtered frozen control. See [scores](results/coverhunter/metrics.csv), [paired differences](results/coverhunter/paired.csv) and [the chart](results/coverhunter/comparison.png).
-
-```powershell
-uv run --no-sync python -u -m music_search.hunter_benchmark
-uv run --no-sync python -m music_search.plot --coverhunter
-```
+The historical Python experiments, upstream downloaders, CoverHunter scripts and plotting tools are available through the Git tag `python-wsl-baseline`. The earlier research snapshot is tagged `pre-consolidation`. The active tree retains the reports, model checkpoints, splits and measured results.

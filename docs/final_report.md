@@ -310,3 +310,9 @@ For the deployed seed-42 model, both methods ranked the correct version first on
 **Whole recordings give a different result.** With full recordings as inputs on both sides, CoverHunter placed the correct performance first for 147 of 160 queries (91.88% R@1, 96.88% R@10, 0.9394 MRR). This separate check demonstrates that the published model can recognize covers in these galleries when it has long context. The five-second results support our choice of retrieval pipeline for short excerpts. They leave whole-song comparisons, the contribution of each encoder and the accuracy of predicted playback positions open.
 
 The [protocol](benchmark.md#coverhunter-comparison) gives preprocessing and evaluation details. The [metrics](../results/coverhunter/metrics.csv), [query rankings](../results/coverhunter/rankings.csv.gz) and [paired differences](../results/coverhunter/paired.csv) contain all five settings. Across the searches using the published reference blocks, our maximum absolute cosine difference from the upstream scorer was below 0.000001 and every first choice agreed. The frozen MERT run and six Dense reruns reproduced all 11,200 archived target ranks and first choices.
+
+## 12. Linux implementation and reproducibility
+
+The deployed C++ system runs the first nine layers of MERT-v1-330M through ONNX Runtime. It uses cuBLAS for similarity matrices and CUDA for constrained subsequence DTW. Keeping the original features and checkpoints fixed reproduced the target rank, first choice and predicted interval in all 12,800 comparisons across two controls and six Dense runs.
+
+Encoding the 160 MP3s again changed 30 target ranks by one place across 3,200 comparisons. Three top predictions switched between incorrect candidates. Every query retained its hit or miss status at ranks 1, 5 and 10. The [native evaluation](../results/native/README.md) separates this check from two new SHS refits and provides individual predictions for both training pools.

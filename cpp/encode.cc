@@ -25,7 +25,14 @@ int main(int argc, char** argv) try {
   for (const auto& track : tracks) {
     ++completed;
     auto dest = output / (track.id + ".npz");
-    if (fs::exists(dest)) continue;
+    if (fs::exists(dest)) {
+      auto cached = music::ReadNpz(dest, false);
+      if (cached.integers.at("offsets") != track.offsets ||
+          cached.values.at("queries").size() != track.offsets.size() * music::kElements) {
+        throw std::runtime_error("Incompatible query grid in " + dest.string());
+      }
+      continue;
+    }
     auto audio = music::ReadAudio(input / (track.name + ".mp3"));
     if (audio.rate != 16000) throw std::runtime_error("Expected the 16 kHz Covers80 release");
     auto views = encoder.Views(audio);

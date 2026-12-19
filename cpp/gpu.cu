@@ -1,73 +1,29 @@
-#include "gpu.h"
-
-#include <cublas_v2.h>
-#include <cuda_runtime.h>
-
-#include <algorithm>
-#include <climits>
-#include <cmath>
-#include <cstdint>
-#include <stdexcept>
-#include <string>
-
-#include "constants.h"
-
-extern "C" __global__ void align(const float*, const int*, const int*, int, double*);
+#include "device.cuh"
 
 namespace music {
-namespace {
 
-void Check(cudaError_t status) {
-  if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
+std::vector<Match> Dtw::Run(Blas& blas, const float* query, int count, const float* gallery,
+                            const std::vector<int>& boundaries) {
+  const int frames = boundaries.back(), songs = boundaries.size() - 1;
+  const int rows = count * kFrames;
+  offsets.Upload(boundaries.data(), boundaries.size());
+  similarities.Reserve(size_t(rows) * frames);
+  blas.Multiply(CUBLAS_OP_T, frames, rows, gallery, query,
+               similarities.data());
+  std::vector<int> positions(count + 1);
+  for (int i = 0; i <= count; ++i) positions[i] = i * kFrames;
+  starts.Upload(positions.data(), positions.size());
+  matches.Reserve(size_t(count) * songs);
+  static_assert(sizeof(Match) == 3 * sizeof(double));
+  ::align<<<dim3(count, songs), 512>>>(
+      similarities.data(), starts.data(), offsets.data(), frames,
+      reinterpret_cast<double*>(matches.data()));
+  Check(cudaGetLastError());
+  return matches.Download(size_t(count) * songs);
 }
-
-void Check(cublasStatus_t status) {
-  if (status != CUBLAS_STATUS_SUCCESS) {
-    throw std::runtime_error("cuBLAS error " + std::to_string(static_cast<int>(status)));
-  }
-}
-
-template <class T>
-class Buffer {
- public:
-  Buffer() = default;
-  explicit Buffer(const std::vector<T>& values) { Upload(values.data(), values.size()); }
-  ~Buffer() { cudaFree(ptr_); }
-  Buffer(const Buffer&) = delete;
-  Buffer& operator=(const Buffer&) = delete;
-
-  T* data() const { return ptr_; }
-
-  void Reserve(size_t count) {
-    if (count <= capacity_) return;
-    T* next;
-    Check(cudaMalloc(&next, count * sizeof(T)));
-    cudaFree(ptr_);
-    ptr_ = next;
-    capacity_ = count;
-  }
-
-  void Upload(const T* values, size_t count) {
-    if (count == 0) return;
-    Reserve(count);
-    Check(cudaMemcpy(ptr_, values, count * sizeof(T), cudaMemcpyHostToDevice));
-  }
-
-  std::vector<T> Download(size_t count) const {
-    std::vector<T> result(count);
-    Check(cudaMemcpy(result.data(), ptr_, count * sizeof(T), cudaMemcpyDeviceToHost));
-    return result;
-  }
-
- private:
-  T* ptr_ = nullptr;
-  size_t capacity_ = 0;
-};
-
-constexpr int kThreads = 256;
 
 __global__ void Normalize(float* values, const float* mean, const float* stddev,
-                          const float* gains) {
+                          const float* gains, float* lengths) {
   __shared__ float sums[kThreads];
   float* row = values + blockIdx.x * kDim;
   int t = threadIdx.x;
@@ -86,8 +42,11 @@ __global__ void Normalize(float* values, const float* mean, const float* stddev,
   }
   __syncthreads();
   float length = fmaxf(sqrtf(sums[0]), 1e-12f);
+  if (lengths && t == 0) lengths[blockIdx.x] = length;
   for (int i = t; i < kDim; i += kThreads) row[i] /= length;
 }
+
+namespace {
 
 // Method C preserves the five one-second offsets and the original addition order.
 __global__ void Merge(const float* views, float* sequence, int windows) {
@@ -121,18 +80,6 @@ struct SearchGpu::Impl {
                      [](float x) { return x > 0 && std::isfinite(x); })) {
       throw std::invalid_argument("Invalid metric");
     }
-    Check(cublasCreate(&blas));
-    Check(cublasSetMathMode(blas, CUBLAS_PEDANTIC_MATH));
-  }
-
-  ~Impl() { cublasDestroy(blas); }
-
-  // cuBLAS interprets our row-major buffers as transposed column-major matrices.
-  void Multiply(cublasOperation_t op, int rows, int cols, const float* left,
-                const float* right, float* out) {
-    const float one = 1, zero = 0;
-    Check(cublasSgemm(blas, op, CUBLAS_OP_N, rows, cols, kDim, &one, left, kDim,
-                      right, kDim, &zero, out, rows));
   }
 
   void Standardize(const float* host, int rows) {
@@ -149,16 +96,16 @@ struct SearchGpu::Impl {
       return input;
     }
     transformed.Reserve(size_t(rows) * kDim);
-    Multiply(CUBLAS_OP_N, kDim, rows, weights.data(), input.data(), transformed.data());
+    blas.Multiply(CUBLAS_OP_N, kDim, rows, weights.data(), input.data(), transformed.data());
     Normalize<<<rows, kThreads>>>(transformed.data(), nullptr, nullptr, nullptr);
     Check(cudaGetLastError());
     return transformed;
   }
 
-  cublasHandle_t blas{};
-  Buffer<float> mean, stddev, weights, raw, merged, transformed, gallery, similarities;
-  Buffer<int> offsets, starts;
-  Buffer<Match> matches;
+  Blas blas;
+  Dtw dtw;
+  Buffer<float> mean, stddev, weights, raw, merged, transformed, gallery;
+  std::vector<int> offsets;
   size_t weight_count;
   int frames = 0;
   int songs = 0;
@@ -192,7 +139,7 @@ void SearchGpu::SetGallery(const std::vector<float>& features, const std::vector
   }
   auto& gpu = *impl_;
   gpu.gallery.Upload(features.data(), features.size());
-  gpu.offsets.Upload(offsets.data(), offsets.size());
+  gpu.offsets = offsets;
   gpu.frames = offsets.back();
   gpu.songs = offsets.size() - 1;
 }
@@ -205,19 +152,7 @@ std::vector<Match> SearchGpu::Search(const float* clips, int count) {
   const int rows = count * kFrames;
   gpu.Standardize(clips, rows);
   auto& query = gpu.Transform(gpu.raw, rows);
-  gpu.similarities.Reserve(size_t(rows) * gpu.frames);
-  gpu.Multiply(CUBLAS_OP_T, gpu.frames, rows, gpu.gallery.data(), query.data(),
-               gpu.similarities.data());
-  std::vector<int> starts(count + 1);
-  for (int i = 0; i <= count; ++i) starts[i] = i * kFrames;
-  gpu.starts.Upload(starts.data(), starts.size());
-  gpu.matches.Reserve(size_t(count) * gpu.songs);
-  static_assert(sizeof(Match) == 3 * sizeof(double));
-  ::align<<<dim3(count, gpu.songs), 512>>>(
-      gpu.similarities.data(), gpu.starts.data(), gpu.offsets.data(), gpu.frames,
-      reinterpret_cast<double*>(gpu.matches.data()));
-  Check(cudaGetLastError());
-  return gpu.matches.Download(size_t(count) * gpu.songs);
+  return gpu.dtw.Run(gpu.blas, query.data(), count, gpu.gallery.data(), gpu.offsets);
 }
 
 }  // namespace music

@@ -1,0 +1,15 @@
+pool,epoch,updates,loss
+filtered,1,99,1.84014
+filtered,2,99,1.70825
+filtered,3,99,1.67852
+filtered,4,99,1.61309
+filtered,5,99,1.57862
+filtered,6,99,1.53888
+filtered,7,99,1.51055
+all,1,132,1.86191
+all,2,132,1.71975
+all,3,132,1.7076
+all,4,132,1.66598
+all,5,132,1.63331
+all,6,132,1.59239
+all,7,132,1.58454
