@@ -89,3 +89,15 @@ uv run --no-sync python -m music_search.plot --rank-study
 The intermediate checkpoints are local to `data/rank_study/`. With unchanged inputs and settings, add `--resume` to the training command to skip complete variants and recover the model, Adam and sampling state after the last saved epoch. Add `--resume` to the benchmark command to reuse complete pool rankings and matching archived predictions. Omit these flags after changing inputs or training settings.
 
 Use `--method rank_filtered` or `--method rank_all` with the search command for the two exported seed-42 models. The earlier `selected` option still loads the original single-seed model.
+
+## Reproduce the training size study
+
+The [scaling protocol](docs/benchmark.md#training-set-size-and-optimization) uses 24 to 40 training works at a fixed update budget. With the same SHS and Covers80 caches, run these commands in sequence.
+
+```powershell
+uv run --no-sync python -u -m music_search.scaling
+uv run --no-sync python -u -m music_search.scaling_results
+uv run --no-sync python -m music_search.plot --scaling
+```
+
+Training resumes from completed epochs under `data/scaling/`. Keep the inputs and settings unchanged when resuming. Add `--cpu-cache` to the first command if GPU memory is limited. Each local snapshot contains a Dense matrix and all validation ranks. The [epoch log](results/scaling/training.csv) records optimization and validation measures. The [summary](results/scaling/summary.csv) compares checkpoints at epochs 7 and 30 across both collections.
