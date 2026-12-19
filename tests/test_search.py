@@ -42,6 +42,13 @@ class SearchTest(unittest.TestCase):
         sim[:, 30:55] = np.eye(25)
         self.assertEqual(dtw(sim), (1.0, 30, 55))
 
+    def test_silent_tail(self):
+        audio = np.ones(SAMPLES * 20, dtype="float32")
+        audio[-4 * SAMPLES:] = 0
+        positions = starts(audio, 42)
+        self.assertEqual(len(positions), 10)
+        self.assertTrue(all(start + SAMPLES <= 16*SAMPLES for start, _ in positions))
+
     def test_tie_order(self):
         paths = np.ones((2, 2, 3))
         records = list(rank(paths, ["00_1", "01_1"], ["00_2", "01_2"], 1, "test", "C"))

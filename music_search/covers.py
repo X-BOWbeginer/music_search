@@ -20,21 +20,35 @@ REGIONS = 10
 def starts(audio, seed):
     """Sample one active five-second crop wholly inside each temporal stratum."""
     rng = np.random.default_rng(seed)
-    edges = np.linspace(0, len(audio), REGIONS + 1, dtype=int)
+    result = draw_crops(audio, rng, 0, len(audio))
+    if len(result) == REGIONS:
+        return result
+    # Hidden tracks and long quiet tails can leave an entire stratum silent.
+    width = SOURCE_RATE // 2
+    bins = audio[:len(audio) // width * width].reshape(-1, width)
+    active = np.flatnonzero(np.mean(bins**2, axis=1) > 0.003**2)
+    if len(active):
+        result = draw_crops(audio, rng, active[0]*width, (active[-1]+1)*width)
+    if len(result) != REGIONS:
+        raise ValueError("Unable to sample ten active excerpts")
+    return result
+
+
+def draw_crops(audio, rng, start_sample, end_sample):
+    edges = np.linspace(start_sample, end_sample, REGIONS + 1, dtype=int)
     result = []
     for left, right in zip(edges, edges[1:]):
         if right - left < SAMPLES:
             raise ValueError("Short recording")
         candidates = rng.integers(left, right - SAMPLES + 1, size=128)
-        best, count = candidates[0], -1
         for start in candidates:
             bins = audio[start:start + SAMPLES].reshape(10, -1)
             active = int((np.mean(bins**2, axis=1) > 0.003**2).sum())
-            if active > count:
-                best, count = start, active
-            if count >= 8:
+            if active >= 8:
+                result.append((int(start), active))
                 break
-        result.append((int(best), count))
+        else:
+            break
     return result
 
 
@@ -59,7 +73,11 @@ def prepare():
     with tarfile.open("data/covers80.tgz") as archive:
         for i, row in enumerate(tracks.itertuples(index=False)):
             file = CACHE / f"{row.track}.npz"
-            if not file.exists():
+            ready = False
+            if file.exists():
+                with np.load(file) as cached:
+                    ready = len(cached["active"]) == REGIONS and cached["active"].min() >= 8
+            if not ready:
                 audio = load_audio(archive, row)
                 crops = starts(audio, [42, i])
                 offsets = [offset for offset, _ in crops]

@@ -62,6 +62,7 @@ The benchmark consumes the saved model files and the Covers80 features. Training
 ```powershell
 uv run --no-sync python -u -m music_search.benchmark
 uv run --no-sync python -u -m music_search.verify
+uv run --no-sync python -m music_search.plot
 ```
 
 See [the protocol](docs/benchmark.md) for overlap handling, model selection, query counts and the historical comparison. The Git tag `pre-consolidation` identifies the research code snapshot before the workspace cleanup. Raw audio and large intermediate tensors are outside version control.
