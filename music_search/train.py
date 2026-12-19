@@ -22,23 +22,50 @@ PENALTY = 0.01
 TEMPERATURE = 0.05
 MARGIN = 0.1
 RANK = 32
+MATRIX_LR = 0.0005
 
 
 class Metric(torch.nn.Module):
-    """A diagonal metric with an optional rank-32 linear correction."""
+    """A diagonal metric with an optional low-rank linear correction."""
 
-    def __init__(self, residual=False):
+    def __init__(self, residual=False, rank=RANK):
         super().__init__()
         self.log_gain = torch.nn.Parameter(torch.zeros(DIM))
         if residual:
-            self.left = torch.nn.Parameter(torch.randn(DIM, RANK) / DIM**0.5)
-            self.right = torch.nn.Parameter(torch.zeros(RANK, DIM))
+            self.left = torch.nn.Parameter(torch.randn(DIM, rank) / DIM**0.5)
+            self.right = torch.nn.Parameter(torch.zeros(rank, DIM))
 
     def forward(self):
         gains = self.log_gain.exp()
         if hasattr(self, "left"):
             return torch.diag(gains) + self.left @ self.right
         return gains
+
+    def optimizer(self):
+        optimizer = torch.optim.Adam([self.log_gain], lr=LR)
+        if hasattr(self, "left"):
+            optimizer.add_param_group(dict(params=[self.left, self.right], lr=MATRIX_LR))
+        return optimizer
+
+    def penalty(self):
+        return PENALTY * self.log_gain.square().mean()
+
+
+class DenseMetric(torch.nn.Module):
+    """An unconstrained square matrix initialized to the identity."""
+
+    def __init__(self):
+        super().__init__()
+        self.matrix = torch.nn.Parameter(torch.eye(DIM))
+
+    def forward(self):
+        return self.matrix
+
+    def optimizer(self):
+        return torch.optim.Adam([self.matrix], lr=MATRIX_LR)
+
+    def penalty(self):
+        return 0.0
 
 
 def objective(scores, method):
@@ -64,25 +91,26 @@ def validate(groups, holdout, stats, weights):
                 val_r10=float(np.mean(values <= 10)))
 
 
+def update(model, optimizer, method, q, r, offsets):
+    scores, error = training_scores(q, r, offsets, model(), 1 if method == "triplet" else 5)
+    ranking = objective(scores, method)
+    loss = ranking + model.penalty()
+    optimizer.zero_grad(set_to_none=True)
+    loss.backward()
+    optimizer.step()
+    return torch.stack((ranking.detach(), error))
+
+
 def fit(groups, stats, method, epochs, stage, history, holdout=None):
     rng = np.random.default_rng(SEED)
     torch.manual_seed(SEED)
     model = Metric(method == "residual").cuda()
-    optimizer = torch.optim.Adam([model.log_gain], lr=LR)
-    if method == "residual":
-        optimizer.add_param_group(dict(params=[model.left, model.right], lr=0.0005))
+    optimizer = model.optimizer()
     for step in range(1, epochs + 1):
         start = time.monotonic()
         records = []
         for q, r, offsets in epoch(groups, stats, rng):
-            scores, error = training_scores(q, r, offsets, model(),
-                                            1 if method == "triplet" else 5)
-            ranking = objective(scores, method)
-            loss = ranking + PENALTY * model.log_gain.square().mean()
-            optimizer.zero_grad(set_to_none=True)
-            loss.backward()
-            optimizer.step()
-            records.append(torch.stack((ranking.detach(), error)))
+            records.append(update(model, optimizer, method, q, r, offsets))
             del q, r
         values = torch.stack(records).cpu().numpy()
         if not np.isfinite(values).all() or values[:, 1].max() > 2e-6:

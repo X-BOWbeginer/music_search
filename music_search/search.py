@@ -77,7 +77,7 @@ if __name__ == "__main__":
     parser.add_argument("audio", type=Path)
     parser.add_argument("--start", type=float, default=0.)
     parser.add_argument("--method", choices=["C-L9", "selected", "triplet", "contrastive",
-                                             "residual"], default="C-L9")
+                                             "residual", "rank_filtered", "rank_all"], default="C-L9")
     parser.add_argument("--top", type=int, default=5)
     args = parser.parse_args()
     matches = search_audio(args.audio, args.start, args.method)

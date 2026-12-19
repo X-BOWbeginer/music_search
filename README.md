@@ -70,3 +70,18 @@ uv run --no-sync python -m music_search.plot
 ```
 
 See [the protocol](docs/benchmark.md) for overlap handling, model selection, query counts and the historical comparison. The Git tag `pre-consolidation` identifies the research code snapshot before the workspace cleanup. Raw audio and large intermediate tensors are outside version control.
+
+## Reproduce the rank study
+
+This follow-up compares diagonal gains, eight residual ranks and a direct dense matrix in two training pools. See the [title-filtered benchmark](results/rank_study/filtered.csv), [all-recording benchmark](results/rank_study/all.csv) and [paired differences](results/rank_study/paired.csv). The same SHS validation decision governs both tables.
+
+After preparing the inputs above, run the following commands. The first step refits 60 models and uses the cached embeddings. The second step scores the fixed Covers80 queries. Model selection uses only SHS validation scores.
+
+```powershell
+uv run --no-sync python -u -m music_search.rank_study
+uv run --no-sync python -u -m music_search.rank_benchmark
+uv run --no-sync python -u -m music_search.verify --rank-study
+uv run --no-sync python -m music_search.plot --rank-study
+```
+
+The intermediate checkpoints are local to `data/rank_study/`. To continue an interrupted training run with unchanged inputs and settings, add `--resume` to the first command. Use `--method rank_filtered` or `--method rank_all` with the search command for the two exported seed-42 models. The earlier `selected` option still loads the original single-seed model.

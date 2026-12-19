@@ -1,4 +1,5 @@
-"""Render the preselected SHS model against frozen C-L9 on all Covers80 works."""
+"""Plot the original comparison and the SHS rank study on Covers80."""
+import argparse
 import json
 
 import matplotlib
@@ -63,5 +64,48 @@ def run():
     plt.close(fig)
 
 
+def plot_ranks():
+    directory = OUTPUT / "rank_study"
+    tables = [pd.read_csv(directory / f"{pool}.csv") for pool in ("filtered", "all")]
+    labels = tables[0].variant.replace({"dense": "Dense"}).tolist()
+    chosen = np.flatnonzero(tables[0].selected).item()
+    fig, axes = plt.subplots(1, 2, figsize=(13.6, 5.0))
+    fig.subplots_adjust(left=.056, right=.985, bottom=.23, top=.74, wspace=.16)
+    fig.text(.056, .889, "How much does the residual rank matter?",
+             fontsize=18, weight="bold", color=NAVY)
+    fig.text(.056, .814, "Covers80   /   1,600 five-second queries   /   80 candidates",
+             fontsize=10, color=NAVY)
+    for ax, metric, title in zip(axes, ("r1", "r10"), ("First-place recall", "Top-ten recall")):
+        ax.spines[:].set_visible(False)
+        ax.set_axisbelow(True)
+        ax.grid(axis="y", color=GRID)
+        ax.axvspan(chosen-.4, chosen+.4, color="#E3EEF5", zorder=0)
+        for i, table in enumerate(tables):
+            x = np.arange(len(labels)) + (i-.5)*.17
+            color = (TEAL, "#B25317")[i]
+            name = ("Filtered SHS", "All SHS")[i]
+            ax.plot(x[1:-1], table[metric].iloc[1:-1], color=color, linewidth=1.5)
+            ax.errorbar(x, table[metric], yerr=table[metric+"_sd"].fillna(0), color=color,
+                        fmt=("o", "s")[i], ms=5, capsize=3, lw=1.3, label=name)
+        ax.tick_params(length=0, pad=7, colors=NAVY)
+        ax.set_xticks(range(len(labels)), labels, fontsize=9)
+        ax.set_xlim(-.55, len(labels)-.45)
+        ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
+        ax.set_title(title, fontsize=12, loc="left", color=NAVY, weight="bold", pad=9)
+        ax.set_xlabel("Residual rank", color=NAVY, labelpad=9)
+    handles, names = axes[0].get_legend_handles_labels()
+    fig.legend(handles, names, loc="upper right", bbox_to_anchor=(.98, .954),
+               frameon=False, ncol=2, labelcolor=NAVY)
+    fig.text(.056, .05, "Shading marks the SHS selection. Bars show one standard deviation "
+             "across three seeds. C-L9 is frozen. Dense learns the full matrix.", color=NAVY)
+    fig.savefig(directory / "ranks.png", dpi=150)
+    plt.close(fig)
+
+
 if __name__ == "__main__":
-    run()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--rank-study", action="store_true")
+    if parser.parse_args().rank_study:
+        plot_ranks()
+    else:
+        run()

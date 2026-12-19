@@ -62,3 +62,26 @@ R@1, R@5 and R@10 measure the fraction of queries whose target appears within th
 ## Verification
 
 The [regression check](../results/benchmark.json) found zero changes in target rank or first-place identity across 360 historical C-L9 queries. An independent CPU implementation rebuilt fused references by timestamp, recomputed DTW for 5,760 query-recording pairs and [replayed 80 rankings](../results/audit.csv) across methods, tables and search directions. All sampled target ranks, first-place predictions and winning intervals matched. The maximum absolute difference in winning score was below 0.00000007. This verifies numerical agreement. The correctness of a cross-version playback interval still requires human annotations.
+
+## Residual rank study
+
+This follow-up keeps the initial single-seed runs above intact. It uses the same five-second queries, reference fusion, encoder, DTW, SHS splits and loss as the original contrastive comparison. Every rank shares the same sampled audio batch for a given seed and update. The models have independent parameters, optimizer states and alignment paths.
+
+* Rank 0 trains the 1,024 diagonal gains alone. C-L9 keeps all gains fixed at one.
+* Ranks 4, 8, 16, 32, 64, 128, 256 and 512 train the gains plus two factors with a total of 1,024 + 2,048r parameters. The rank limit applies to the correction. Every output frame still has 1,024 coordinates.
+* Dense directly trains all 1,048,576 entries of a square matrix initialized to the identity. It uses the same Adam learning rate of 0.0005 as the factors. This model has no log gains, so the log-gain penalty does not apply. The dense comparison changes the parameterization as well as the rank constraint.
+
+### Shared selection
+
+Seeds 42, 123 and 2026 vary the initialization and the training samples. Each seed uses a fixed set of 40 training and ten validation works and the same 300 validation queries. For each variant we average SHS validation MRR across the three seeds at each of eight epochs. We choose one epoch per variant using this mean, then mean R@1 and then the earlier epoch. We use the same validation criterion to choose a single variant for both benchmarks. The [selection record](../results/rank_study/selection.json) precedes both sets of refits.
+
+### Two Covers80 benchmarks
+
+| Table | SHS refit and calibration | Fixed test |
+|---|---|---|
+| [Filtered](../results/rank_study/filtered.csv) | 1,165 recordings from 50 work IDs after title filtering | 1,600 queries against 80 candidates each |
+| [All](../results/rank_study/all.csv) | 2,400 eligible recordings from 116 work IDs including title matches | The same 1,600 queries and galleries |
+
+Each variant starts from scratch with its chosen epoch count in both pools. The larger pool has more updates per epoch. Both pools have their own frozen C-L9 control with the same calibration used by their learned models. We report the mean and sample standard deviation of three [individual runs](../results/rank_study/by_seed.csv). C-L9 is deterministic and has a single score. Reported values average metrics across seeds. A deployed model uses seed 42, fixed in advance.
+
+The [paired comparisons](../results/rank_study/paired.csv) average differences across seeds for each work and bootstrap whole works 10,000 times. They show the difference from the matched frozen control, from rank 32, and between training pools. The between-pool calculation also splits Covers80 by title match. The 66 flagged SHS work IDs correspond to 62 Covers80 titles, leaving 18 without a match. These comparisons describe a simultaneous change in training material, calibration and number of optimizer updates. They cannot isolate a causal effect of title overlap. The intervals condition on the three seeds and the fixed gallery. Only the SHS selection is the primary model. Other comparisons are exploratory.

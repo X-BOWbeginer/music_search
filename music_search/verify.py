@@ -1,4 +1,5 @@
 """Audit split membership and independently replay sampled rankings on CPU."""
+import argparse
 import json
 from pathlib import Path
 
@@ -52,7 +53,7 @@ def check_data():
 
 def replay(scenario, group):
     legacy = scenario == "legacy60"
-    method = "full_shs" if scenario == "overlap80" else "triplet"
+    method = "full_shs" if scenario in ("overlap80", "all") else "triplet"
     stats = "assets/covers_dev.npz" if legacy else f"models/{method}.npz"
     with np.load(stats) as f:
         mean, std = f["mean"], f["std"]
@@ -101,9 +102,48 @@ def replay(scenario, group):
     return result
 
 
-def run():
-    check_data()
-    frame = pd.read_csv(RESULTS / "rankings.csv")
+def verify_study():
+    """Check every seed's reported metrics and replay the two exported models."""
+    directory = RESULTS / "rank_study"
+    info = json.loads((directory / "selection.json").read_text(encoding="utf8"))
+    results = pd.read_csv(directory / "rankings.csv.gz")
+    assert len(results) == 99200
+    assert (results.track.str[:2] == results.target.str[:2]).all()
+    assert (results.track.str[-1] != results.winner.str[-1]).all()
+    assert (results.track != results.target).all() and (results.start < results.end).all()
+    keys = ["pool", "variant", "seed"]
+    assert not results.duplicated(keys + ["track", "region"]).any()
+    assert results.groupby(keys).size().eq(1600).all()
+    metrics = ["r1", "r5", "r10", "mrr"]
+    loaded = pd.read_csv(directory / "by_seed.csv").set_index(keys).sort_index()
+    scores = results.groupby(keys)["rank"].agg(
+        r1=lambda x: (x == 1).mean(), r5=lambda x: (x <= 5).mean(),
+        r10=lambda x: (x <= 10).mean(), mrr=lambda x: (1/x).mean())
+    pd.testing.assert_frame_equal(loaded[metrics], scores, atol=1e-12, rtol=0)
+    original = pd.read_csv(RESULTS / "rankings.csv")
+    sample = []
+    for pool, scenario in (("filtered", "covers80"), ("all", "overlap80")):
+        table = pd.read_csv(directory / f"{pool}.csv").set_index("variant").sort_index()
+        by_variant = scores.loc[pool].groupby("variant")
+        pd.testing.assert_frame_equal(table[metrics], by_variant.mean(), atol=1e-12, rtol=0)
+        np.testing.assert_allclose(table[[k + "_sd" for k in metrics]], by_variant.std(),
+                                   rtol=0, atol=1e-12, equal_nan=True)
+        subset = results[results.pool == pool]
+        frozen = subset[subset.variant == "C-L9"]
+        prior = original[(original.scenario == scenario) & (original.method == "C-L9")]
+        cols = ["track", "region", "target", "winner", "rank"]
+        pd.testing.assert_frame_equal(frozen[cols].reset_index(drop=True),
+                                      prior[cols].reset_index(drop=True))
+        selected = subset[(subset.seed == info["seeds"][0]) &
+                          (subset.variant == info["selected"])].copy()
+        selected["variant"] = "rank_" + pool
+        sample.extend([frozen, selected])
+    replay_rows = pd.concat(sample).rename(columns={"pool": "scenario", "variant": "method"})
+    print("Rank study metrics, standard deviations and frozen predictions passed")
+    audit_rankings(replay_rows, directory)
+
+
+def audit_rankings(frame, directory):
     checks = []
     for scenario, group in frame.groupby("scenario"):
         assert (group.track.str[:2] == group.target.str[:2]).all()
@@ -114,11 +154,17 @@ def run():
         checks.extend(replay(scenario, group))
         print("Replayed", scenario)
     audit = pd.DataFrame(checks)
-    audit.to_csv(RESULTS / "audit.csv", index=False)
+    audit.to_csv(directory / "audit.csv", index=False)
     print(len(audit), "rankings", audit.candidates.sum(), "scores", audit.error.max(), "max error")
     assert audit.rank_ok.all() and audit.winner_ok.all() and audit.time_ok.all()
     assert audit.error.max() < 2e-6
 
 
 if __name__ == "__main__":
-    run()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--rank-study", action="store_true")
+    check_data()
+    if parser.parse_args().rank_study:
+        verify_study()
+    else:
+        audit_rankings(pd.read_csv(RESULTS / "rankings.csv"), RESULTS)
