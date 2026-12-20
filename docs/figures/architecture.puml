@@ -1,0 +1,47 @@
+@startuml
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam dpi 235
+skinparam DefaultFontName "DejaVu Sans"
+skinparam DefaultFontSize 15
+skinparam DefaultFontColor #153349
+skinparam ArrowColor #416480
+skinparam ArrowFontColor #24465C
+skinparam ArrowFontSize 14
+skinparam ArrowThickness 1.4
+skinparam RoundCorner 10
+skinparam sequence {
+  LifeLineBorderColor #819BAA
+  ParticipantBorderColor #427993
+  ParticipantBackgroundColor #E9F1F7
+  GroupBorderColor #819BAA
+  GroupBackgroundColor #EFF4F7
+  GroupHeaderFontColor #17374C
+  ArrowFontSize 15
+}
+skinparam componentStyle rectangle
+skinparam component {
+  BackgroundColor #E9F1F7
+  BorderColor #6391A6
+}
+skinparam nodesep 40
+skinparam ranksep 29
+component "**Browser**\nReact + WaveSurfer" as ui #E6F5F1;line:358D84
+component "**Search CLI**\napps/search.cc" as cli
+component "**HTTP service**\nServe + Imports" as http #E6F5F1;line:358D84
+component "**Library**\nSnapshots and writes" as lib #E6F5F1;line:358D84
+component "**Storage**\nSeed and working files" as storage
+component "**SearchEngine**\nRanking and playback times" as engine #193D54;line:193D54;text:FFFFFF
+component "**Database**\nDuckDB tables" as db
+component "**Encoder**\nONNX Runtime" as enc
+component "**SearchGpu**\ncuBLAS + CUDA" as gpu
+ui -down-> http :  HTTP
+http -down-> lib :  C++ calls
+lib -down-> storage :  reset
+lib -down-> engine :  search / replace
+cli -down-> engine :  search
+storage -down-> db :  copy / check
+lib -down-> db :  transaction
+engine -down-> enc :  MERT L9
+engine -down-> gpu :  fuse / align
+@enduml

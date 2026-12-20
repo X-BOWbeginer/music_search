@@ -1,0 +1,47 @@
+@startuml
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam dpi 235
+skinparam DefaultFontName "DejaVu Sans"
+skinparam DefaultFontSize 15
+skinparam DefaultFontColor #153349
+skinparam ArrowColor #416480
+skinparam ArrowFontColor #24465C
+skinparam ArrowFontSize 14
+skinparam ArrowThickness 1.4
+skinparam RoundCorner 10
+skinparam sequence {
+  LifeLineBorderColor #819BAA
+  ParticipantBorderColor #427993
+  ParticipantBackgroundColor #E9F1F7
+  GroupBorderColor #819BAA
+  GroupBackgroundColor #EFF4F7
+  GroupHeaderFontColor #17374C
+  ArrowFontSize 15
+}
+hide footbox
+participant "Imports" as worker #DCF2EA
+participant "Library" as lib
+participant "DuckDB" as db
+participant "SearchEngine" as engine
+participant "Storage" as files #DCF2EA
+worker -> lib : Import(batch)
+lib -> db : BEGIN
+loop each accepted, unique recording
+  lib -> engine : Encode(audio)
+  engine --> lib : fused frames
+  lib -> files : retain audio under digest
+  lib -> db : insert metadata and frames
+end
+lib -> db : LoadIndex from open transaction
+db --> lib : tracks, offsets and frames
+lib -> lib : prepare replacement Gallery
+alt replacement ready
+  lib -> db : COMMIT
+  lib -> engine : Replace(gallery)
+else preparation failed
+  lib -> db : rollback on disconnect
+end
+lib -> files : Collect using active tracks
+lib --> worker : result or error
+@enduml

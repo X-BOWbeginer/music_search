@@ -1,6 +1,8 @@
 # Finding a Song from Five Seconds of Melody
 
-**Final Report** · Yiqi Chen (yc7781) · Music Search with MERT Embeddings
+**Final Report** · Yiqi Chen (yc7781) · Music Search
+
+**English** · [简体中文](FINAL_REPORT.zh-CN.md) · [English PDF](output/pdf/final_report.pdf) · [Architecture and code guide](#12-system-architecture-and-implementation)
 
 ## Abstract
 
@@ -315,11 +317,141 @@ For the deployed seed-42 model, both methods ranked the correct version first on
 
 The [protocol](docs/benchmark.md#coverhunter-comparison) gives preprocessing and evaluation details. The [metrics](results/coverhunter/metrics.csv), [query rankings](results/coverhunter/rankings.csv.gz) and [paired differences](results/coverhunter/paired.csv) contain all five settings. Across the searches using the published reference blocks, our maximum absolute cosine difference from the upstream scorer was below 0.000001 and every first choice agreed. The frozen MERT run and six Dense reruns reproduced all 11,200 archived target ranks and first choices.
 
-## 12. Linux implementation and reproducibility
+## 12. System architecture and implementation
 
-The deployed C++ system runs the first nine layers of MERT-v1-330M through ONNX Runtime. It uses cuBLAS for similarity matrices and CUDA for constrained subsequence DTW. Keeping the original features and checkpoints fixed reproduced the target rank, first choice and predicted interval in all 12,800 comparisons across two controls and six Dense runs.
+### 12.1 A browser, a local service and a shared search engine
 
-Encoding the 160 MP3s again changed 30 target ranks by one place across 3,200 comparisons. Three top predictions switched between incorrect candidates. Every query retained its hit or miss status at ranks 1, 5 and 10. The [native evaluation](results/native/README.md) separates this check from two new SHS refits and provides individual predictions for both training pools.
+The listener makes two different requests. **Search** asks where a phrase occurs in the current collection. **Add music** changes what future searches can find. The first operation needs five seconds of audio and a ready gallery. The second needs a full recording, a durable copy and a way to publish new vectors without interrupting a search halfway through a song.
+
+![The browser enters through the HTTP service and Library. The search CLI enters at SearchEngine. Storage and Database manage persistent state. Encoder and SearchGpu perform inference.](docs/figures/architecture.png)
+
+*Figure 10. Main runtime dependencies. Arrows point from callers to the components they use. Both entry points use the same scoring code. The CLI opens the database selected on its command line.*
+
+[apps/server.cc](apps/server.cc) constructs one Library, then calls Serve. One C++ process serves the compiled web page, runs inference and opens DuckDB as an embedded library. All connected tabs share the same working collection. The application can rank a recording from its vectors even if the corresponding audio file is unavailable for playback.
+
+The unit of retrieval is a **recording**. A work can have several performances with different timing. Keeping each recording separate lets the result carry a precise file identifier and a time interval in that file. The work label connects versions for training and evaluation.
+
+### 12.2 Entry points and module boundaries
+
+The four executables in [apps](apps/CMakeLists.txt) select inputs, parse options with CLI11 and call into [modules](modules/CMakeLists.txt). Each module keeps its public declarations, implementations, build target and available tests together. The following paths give a reading order from the user interface down to the numerical code.
+
+| Entry point | Main function | Responsibility |
+| --- | --- | --- |
+| music_search_server | Serve | Web app and editable library |
+| music_search build | BuildIndex | Create or refresh a seed database |
+| music_search search | SearchEngine::Search | Rank a clip from a local file |
+| music_search benchmark | BenchmarkCovers80 | Evaluate two fixed galleries |
+| music_search_encode | EncodeCovers80 | Cache reference views and queries |
+| music_search_train | Refit | Learn a metric on SHS features |
+
+**Presentation and requests.** [main.tsx](web/src/main.tsx) owns the selected clip, pending request and results. [Query.tsx](web/src/Query.tsx) handles recording and cropping. [Results.tsx](web/src/Results.tsx) controls excerpt and full-track playback. [Library.tsx](web/src/Library.tsx) browses the collection and follows import jobs. [server.cc](modules/server/server.cc) translates HTTP into typed calls, serializes JSON and logs failures through spdlog.
+
+**State and persistence.** [Library](modules/library/library.h) coordinates readers and writers. [Storage](modules/library/storage.cc) owns paths, file copies and cleanup. [Database](modules/database/database.cc) wraps the DuckDB C API. [index.cc](modules/retrieval/index.cc) gives those rows their musical meaning by reconstructing a timeline for each recording. Keeping these roles separate lets the CLI read a fixed index without creating a working library.
+
+**Scoring.** [SearchEngine](modules/retrieval/search.cc) holds an Encoder and a replaceable Gallery. The [audio module](modules/audio/encoder.cc) owns the ONNX session. The [CUDA module](modules/cuda/gpu.cu) owns device buffers and the cuBLAS handle. [common](modules/common/constants.h) defines the sample rate and tensor dimensions, while [Metric](modules/common/metric.h) groups the per-coordinate means, standard deviations and optional weights.
+
+**Experiments.** [io](modules/io/npz.cc) reads feature archives and checkpoints. [training](modules/training/trainer.cu) learns a transformation and [evaluation](modules/evaluation/benchmark.cc) measures rankings. They share the alignment code with the service. A deployed service can load a prepared database and model without reading the training corpus or the query cache.
+
+**Build boundary.** The [Dockerfile](Dockerfile) separates the Node frontend build, CUDA development tools and runtime image. [Make](Makefile) runs CMake and Ninja in the development container. The development preset targets the local GPU. The release build compiles for several GPU architectures. The host still supplies the NVIDIA driver and GPU access.
+
+### 12.3 Following a five-second request
+
+A microphone recording may be longer than five seconds. The WaveSurfer region and the slider share one start position, clamped between zero and the duration minus five seconds. [sliceWav](web/src/audio.ts) rounds this position to a sample offset and copies five seconds from the mono buffer. At 48 kHz that yields 240,000 samples. Previewing or moving the selection leaves the collection unchanged.
+
+![The browser posts a WAV clip. Serve decodes it. Library locks the search engine for inference. Playback follows a separate request for the chosen recording.](docs/figures/query-flow.png)
+
+*Figure 11. One search and a subsequent playback request. The green activation marks access to the shared engine. Playback uses the file identified by the hit and can proceed without another inference.*
+
+**Input contract.** POST /api/search accepts a WAV body or one audio part within the 2 MiB request limit. [ReadQueryWav](modules/audio/query.cc) reads from memory with libsndfile and requires exactly five seconds of mono 16-bit PCM at 8–192 kHz. A malformed clip receives HTTP 400. An oversized request receives 413. The query stays out of the library.
+
+**Response contract.** The server returns up to ten hits. Each includes the recording ID, labels, score, start and end in seconds, playback availability and an audio URL. The elapsed_ms field starts after WAV decoding and includes the wait for the engine. Browser decoding, network transfer and playback fall outside this measurement. Selecting a hit requests audio separately and seeks to its predicted start.
+
+### 12.4 From samples to a ranked interval
+
+**Encode one query.** [Encoder::Query](modules/audio/encoder.cc) resamples the selected samples to 24 kHz with [soxr](modules/audio/audio.cc). It appends 80 zeros to the resulting 120,000 samples to satisfy the exported model input. The session checks for shape [1, 120080] on input and [1, 25, 1024] on output. Each row of the result represents a 200 ms step. The 80 extra samples supply model context and do not extend the reported query.
+
+**Prepare a reference.** Encoder::Views resamples the whole recording once, advances by one second and zero-pads incomplete windows at the end. For a recording lasting exactly 12 seconds this produces 12 windows, or 300 frame observations. SearchGpu::Fuse keeps just 60 time positions. At 7.4 seconds, for example, the windows beginning at seconds 3 through 7 all contribute to frame 37.
+
+**Compare like coordinates.** The Normalize kernel applies the saved Z-score and unit-length normalization to each view. Merge sums the aligned views, then another normalization removes the scale factor that an explicit average would introduce. The query already has one view. Both branches apply the same learned transformation and normalize again for the deployed Dense model.
+
+**Align inside one recording.** [Dtw::Run](modules/cuda/gpu.cu) forms a 25 by F dot-product matrix for one query against F stored frames using cuBLAS. The [Align kernel](modules/cuda/alignment.cu) assigns one CUDA block to each query and recording pair. Offsets keep paths inside that recording. Three rows of costs, origins and path lengths suffice for the steps in Section 6. The widest path advances 48 columns across 24 steps, so adjacent 512-column tiles overlap by 48.
+
+**Select and rank.** For each endpoint the recurrence retains a minimum-total-cost path. Its score is one minus cost divided by path length. The best score wins, with ties going to the earliest endpoint. RankMatches then orders recordings by descending score and resolves equal scores by gallery position. For N recordings, partial sorting selects the first K in O(N log K) comparisons. Evaluation requests the complete ordering to recover the target rank. [SearchEngine::Search](modules/retrieval/search.cc) converts frame indices to seconds when it constructs each hit.
+
+```cpp
+auto order = RankMatches(matches.data(), matches.size(), top);
+std::vector<Hit> hits;
+hits.reserve(order.size());
+for (size_t i : order) {
+  const auto& match = matches[i];
+  hits.push_back({gallery_.tracks[i], match.score, match.begin / kFps, match.end / kFps});
+}
+return hits;
+```
+
+**Worked example.** In the [query grid](assets/queries.csv), region 1 of Annie Lennox's recording 00_1 begins at sample 751,984, or 46.999 seconds at 16 kHz. In the [saved predictions](results/native/filtered.csv), Procol Harum's 00_2 ranks first with score 0.29446. Its interval covers frames [222, 245), or [44.4, 49.0) seconds after division by five. A 4.6-second match is legal for a five-second query. The rank confirms the work identity. Listening or a human annotation would be needed to verify the phrase.
+
+### 12.5 How an index becomes a gallery
+
+The [build command](apps/search.cc) accepts cached Covers80 views or a folder of recordings. BuildIndex compares source hashes with existing rows, encodes changed inputs and reuses unchanged sequences. A missing input stops a folder refresh unless the caller explicitly requests pruning. The settings row binds the result to a feature pipeline, an encoder and a metric checkpoint.
+
+![Logical schema of the working library. One work has multiple recordings, each with an ordered set of frame vectors. Settings describes the collection.](docs/figures/schema.png)
+
+*Figure 12. Logical relationships in a managed DuckDB file. The seed takes its display title from works. The working copy adds a per-recording title and the seed_files count. The application checks the relationships when loading the gallery.*
+
+**Write in chunks.** Database::WriteFrames uses a DuckDB appender. Each row carries a recording ID, a zero-based frame index and a fixed-width array of 1,024 floats. The name column points to audio on disk. Titles and artists help the listener browse and play results. The alignment uses the vectors and recording boundaries.
+
+**Restore chronology.** LoadIndex chooses the catalog order, accumulates frame counts into offsets and streams the embedding rows. For two recordings with 40 and 60 frames, the offsets are [0, 40, 100]. Frame 7 of the second recording goes to row 47 even if DuckDB returns it first. The loader checks types, nulls, bounds, duplicate positions, missing frames and finite values before publishing a gallery.
+
+**Keep one runtime view.** An Index temporarily holds the host arrays. The Gallery constructor transfers the frame bank to SearchGpu and retains the catalog in host memory. Subsequent searches reuse this bank. The database is opened for loading or updates. Each query can score the whole collection without running SQL over the embeddings.
+
+### 12.6 Publishing a library update
+
+The server opens a read-only seed at data/music.duckdb when it initializes a new library. It copies the database and available audio into data/library. On later starts it reopens the working database and recovers committed log entries. A file lock on the library marker prevents two server processes from managing the same directory at once.
+
+![The importer stages accepted recordings in one transaction, builds a replacement gallery, commits and publishes it, or rolls back if preparation fails.](docs/figures/library-update.png)
+
+*Figure 13. An import with at least one new recording. A batch of duplicates or rejected files skips the rebuild. File cleanup follows the catalog that remains active.*
+
+**Why prepare before committing?** An upload may fit on disk while the GPU lacks space for a second gallery. [Library::Commit](modules/library/library.cc) reads the open transaction and prepares the replacement before taking both publication locks. If preparation fails, disconnecting rolls back the transaction. The old gallery stays searchable. After a successful commit, Replace moves the prepared gallery into the engine.
+
+```cpp
+Gallery gallery(LoadIndex(db, encoder_hash_));
+SetRoot(gallery, storage_.Audio());
+std::scoped_lock lock(gpu_, catalog_);
+db.Query("COMMIT");
+engine_.Replace(std::move(gallery));
+```
+
+**Files have a separate lifetime.** DuckDB cannot roll back filesystem changes. [Storage::Collect](modules/library/storage.cc) keeps referenced files and removes only recognized temporary or unreferenced managed audio. It also runs on startup, so a stop between moving a file and committing the corresponding row need not leave it behind permanently.
+
+### 12.7 Concurrency, API behavior and cost
+
+**Read paths.** GET /api/health returns the catalog size. GET /api/recordings takes a snapshot, filters by title or artist and sorts before returning a page of 12. A single recording or its audio uses FindTrack, a binary search on the managed catalog ordered by ID. Only the matching Track is copied. AudioPath checks that a file resolves inside the audio root before byte-range playback.
+
+**Import.** POST /api/recordings accepts up to 32 files totaling 80 MiB. Each MP3, WAV, FLAC or Ogg recording must last between five seconds and 15 minutes. Imports starts one background job, returns HTTP 202 and exposes its progress at GET /api/jobs/{id}. The server retains the latest job in memory. Its processed count can reach the file total while the gallery is still being prepared.
+
+The worker detects byte-identical files by content hash. It reads title and artist tags through libsndfile and falls back to the filename for an absent title. Each unique upload initially gets its own work ID. The application cannot infer a verified cover relationship from tags. Invalid inputs produce per-file errors. A failure during publication aborts the batch.
+
+**Edits and recovery.** PATCH /api/recordings/{id} updates labels in DuckDB and in memory without encoding. DELETE on the same route removes frames and metadata, drops unreferenced works and refreshes the gallery. POST /api/library/reset requires explicit confirmation. Storage stages a fresh seed copy, checks the number of available seed files and prepares the gallery before renaming the staged database into place. Reset discards user edits and additions.
+
+**Lock scope.** A writer mutex serializes changes. The catalog mutex protects metadata, and the GPU mutex covers a search or the encoding of one uploaded recording. A search can wait for that recording. Both locks cover publication. Other HTTP writes receive 409 during an active import. A same-origin check and a custom write header protect the local interface. A public multi-user service would also need authentication and separate access controls.
+
+**Resource cost.** The 200,163 seed frames occupy 819,867,648 bytes (781.9 MiB) as float vectors. One 25-row similarity matrix adds about 19.1 MiB. Model memory, temporary buffers and the previous gallery during refresh add to this total. Only the added recording needs encoding. Refresh still reloads the bank, and each query still scans every frame. The server now hashes the 241.4 MiB encoder once when it opens and checks that identity on each refresh. This avoids rereading the model for every edit that changes membership.
+
+### 12.8 Training, evaluation and verification
+
+**Offline learning.** [LoadWorks](modules/training/shs.cc) groups cached SHS features by work. The filtered pool contains 1,165 recordings of 50 works. The full pool contains 2,400 recordings of 116 works. [SampleEpoch](modules/training/sampling.cc) draws 24 distinct works per batch, choosing an active query window and a positive version, preferably by a different performer. The SHS cache uses non-overlapping blocks. The deployed reference builder uses the overlapping views in Section 5.
+
+[Refit](modules/training/trainer.cu) estimates per-coordinate statistics, starts the Dense matrix at the identity and runs the shared DTW scorer. Mine keeps the positive and five hard negatives. Trace reconstructs their selected paths, checks the scores and supplies frame pairs for the gradient. Adam updates the matrix while MERT stays fixed. A new checkpoint needs a compatible index because the stored frames already include the transformation.
+
+**Fixed evaluation.** [EncodeCovers80](modules/evaluation/encode.cc) can generate cached reference views and crops. [BenchmarkCovers80](modules/evaluation/benchmark.cc) checks the catalog and sample offsets, selects the 80 opposite-side candidates and scores ten queries per source. Reversing the sides gives 1,600 queries. A web search can retrieve its own source, so the web results cannot stand in for this benchmark.
+
+**Reproduction.** Running make benchmark with the distributed title-filtered seed-42 database gives 789 first choices, R@1 of 49.31%, R@5 of 62.75%, R@10 of 69.81% and MRR of 0.5636. The abstract averages three runs. After the code changes, all 1,600 prediction rows matched the archived C++ output byte for byte, including scores and intervals. The [native comparison](results/native/README.md) separates fixed-feature reproduction from fresh audio encoding.
+
+Holding features and checkpoints fixed reproduced all 12,800 target ranks, first choices and intervals across two controls and six Dense runs. Encoding the 160 MP3s again shifted 30 of 3,200 target ranks by one place. Three first choices switched between incorrect candidates. Every hit decision at ranks 1, 5 and 10 stayed the same.
+
+**Checks on implementation changes.** The [database tests](modules/database/database_test.cc) exercise shuffled rows and malformed inputs. The [ranking tests](modules/retrieval/retrieval_test.cc) compare the selected prefix with a full stable ordering, including ties. The [CUDA tests](modules/cuda/cuda_test.cc) place a match across a tile boundary. The [library tests](modules/library/library_test.cc) use a temporary collection to check restart, deletion and failed resets. [Browser tests](web/tests) cover the path from selecting a clip to listening to a result.
 
 ## 13. Conclusion
 

@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 555" width="940" height="555" font-family="Microsoft YaHei, Noto Sans CJK SC, PingFang SC, Arial, sans-serif">
+<title>离线建库与在线查询</title>
+<rect x="0.00" y="0.00" width="940.00" height="555.00" rx="0" fill="#FFFFFF"/>
+<rect x="9.00" y="4.00" width="446.00" height="83.00" rx="13" fill="#E3F5F0"/>
+<text x="232.00" y="36.00" font-size="23" text-anchor="middle" font-weight="700" fill="#007F75">离线建库</text>
+<text x="232.00" y="65.00" font-size="19" text-anchor="middle" font-weight="400" fill="#173751">曲库录音，每秒取一个五秒窗口</text>
+<line x1="232.00" y1="88.00" x2="232.00" y2="110.00" stroke="#496279" stroke-width="2.6"/>
+<line x1="232.00" y1="110.00" x2="227.03" y2="101.32" stroke="#496279" stroke-width="2.6"/>
+<line x1="232.00" y1="110.00" x2="236.97" y2="101.32" stroke="#496279" stroke-width="2.6"/>
+<rect x="9.00" y="115.00" width="446.00" height="83.00" rx="13" fill="#F1F5F9"/>
+<text x="232.00" y="147.00" font-size="23" text-anchor="middle" font-weight="700" fill="#173751">MERT 第 9 层</text>
+<text x="232.00" y="176.00" font-size="19" text-anchor="middle" font-weight="400" fill="#173751">每窗 25 帧，逐维标准化后做 L2 归一化</text>
+<line x1="232.00" y1="199.00" x2="232.00" y2="221.00" stroke="#496279" stroke-width="2.6"/>
+<line x1="232.00" y1="221.00" x2="227.03" y2="212.32" stroke="#496279" stroke-width="2.6"/>
+<line x1="232.00" y1="221.00" x2="236.97" y2="212.32" stroke="#496279" stroke-width="2.6"/>
+<rect x="9.00" y="226.00" width="446.00" height="83.00" rx="13" fill="#E3F5F0"/>
+<text x="232.00" y="258.00" font-size="23" text-anchor="middle" font-weight="700" fill="#007F75">合并重叠窗口</text>
+<text x="232.00" y="287.00" font-size="19" text-anchor="middle" font-weight="400" fill="#173751">按时间戳取均值，归一化后存为一条序列</text>
+<line x1="232.00" y1="309.00" x2="232.00" y2="333.00" stroke="#496279" stroke-width="2.6"/>
+<line x1="232.00" y1="333.00" x2="470.00" y2="333.00" stroke="#496279" stroke-width="2.6"/>
+<rect x="485.00" y="4.00" width="446.00" height="83.00" rx="13" fill="#EAF0FC"/>
+<text x="708.00" y="36.00" font-size="23" text-anchor="middle" font-weight="700" fill="#556FAD">在线查询</text>
+<text x="708.00" y="65.00" font-size="19" text-anchor="middle" font-weight="400" fill="#173751">用户提供一段五秒音频</text>
+<line x1="708.00" y1="88.00" x2="708.00" y2="110.00" stroke="#496279" stroke-width="2.6"/>
+<line x1="708.00" y1="110.00" x2="703.03" y2="101.32" stroke="#496279" stroke-width="2.6"/>
+<line x1="708.00" y1="110.00" x2="712.97" y2="101.32" stroke="#496279" stroke-width="2.6"/>
+<rect x="485.00" y="115.00" width="446.00" height="83.00" rx="13" fill="#F1F5F9"/>
+<text x="708.00" y="147.00" font-size="23" text-anchor="middle" font-weight="700" fill="#173751">MERT 第 9 层</text>
+<text x="708.00" y="176.00" font-size="19" text-anchor="middle" font-weight="400" fill="#173751">每窗 25 帧，逐维标准化后做 L2 归一化</text>
+<line x1="708.00" y1="199.00" x2="708.00" y2="221.00" stroke="#496279" stroke-width="2.6"/>
+<line x1="708.00" y1="221.00" x2="703.03" y2="212.32" stroke="#496279" stroke-width="2.6"/>
+<line x1="708.00" y1="221.00" x2="712.97" y2="212.32" stroke="#496279" stroke-width="2.6"/>
+<rect x="485.00" y="226.00" width="446.00" height="83.00" rx="13" fill="#EAF0FC"/>
+<text x="708.00" y="258.00" font-size="23" text-anchor="middle" font-weight="700" fill="#556FAD">保留 25 帧的时间顺序</text>
+<text x="708.00" y="287.00" font-size="19" text-anchor="middle" font-weight="400" fill="#173751">每帧对应用户演奏的 200 毫秒</text>
+<line x1="708.00" y1="309.00" x2="708.00" y2="333.00" stroke="#496279" stroke-width="2.6"/>
+<line x1="708.00" y1="333.00" x2="470.00" y2="333.00" stroke="#496279" stroke-width="2.6"/>
+<line x1="470.00" y1="333.00" x2="470.00" y2="355.00" stroke="#496279" stroke-width="2.6"/>
+<line x1="470.00" y1="355.00" x2="465.03" y2="346.32" stroke="#496279" stroke-width="2.6"/>
+<line x1="470.00" y1="355.00" x2="474.97" y2="346.32" stroke="#496279" stroke-width="2.6"/>
+<rect x="110.00" y="359.00" width="720.00" height="82.00" rx="13" fill="#173751"/>
+<text x="470.00" y="391.00" font-size="23" text-anchor="middle" font-weight="700" fill="#FFFFFF">子序列 DTW</text>
+<text x="470.00" y="420.00" font-size="19" text-anchor="middle" font-weight="400" fill="#FFFFFF">将完整查询与每条录音中的候选乐句对齐</text>
+<line x1="470.00" y1="442.00" x2="470.00" y2="464.00" stroke="#496279" stroke-width="2.6"/>
+<line x1="470.00" y1="464.00" x2="465.03" y2="455.32" stroke="#496279" stroke-width="2.6"/>
+<line x1="470.00" y1="464.00" x2="474.97" y2="455.32" stroke="#496279" stroke-width="2.6"/>
+<rect x="110.00" y="468.00" width="720.00" height="82.00" rx="13" fill="#FFF1E6"/>
+<text x="470.00" y="500.00" font-size="23" text-anchor="middle" font-weight="700" fill="#9E4F19">录音排名与试听区间</text>
+<text x="470.00" y="529.00" font-size="19" text-anchor="middle" font-weight="400" fill="#173751">每条录音得到一个分数、一个起点和一个终点</text>
+</svg>
