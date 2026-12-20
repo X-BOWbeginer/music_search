@@ -6,17 +6,17 @@
 
 ## Abstract
 
-Can a search engine identify a song from five seconds of a different performance? We represent the query as a sequence of 25 frames from MERT and align it to each recording with subsequence dynamic time warping. We learn how to compare frames using song identities from SHS, without annotated passage boundaries. On 1,600 Covers80 queries, the correct recording ranked first in 49.81% of searches and in the top ten in 69.56%, averaged over three title-filtered training runs. The frozen baseline reached 35.81% and 59.25%. These results measure retrieval across recorded performances. The accuracy of the suggested playback intervals remains an open question.
+Can a search engine identify a song from five seconds of audio and locate the phrase in another recording? We represent the query as a sequence of 25 frames from MERT and align it to each recording with subsequence dynamic time warping. We learn how to compare frames using song identities from SHS, without annotated passage boundaries. On 1,600 Covers80 queries, the correct recording ranked first in 49.81% of searches and in the top ten in 69.56%, averaged over three title-filtered training runs. The frozen baseline reached 35.81% and 59.25%. These results measure retrieval across recorded performances. The accuracy of the suggested playback intervals remains an open question.
 
 ## 1. Motivation and task
 
-Imagine hearing a song in a café. The next day you can still play the opening notes of the chorus on a piano, but you cannot recall the title, the artist, or a single lyric. The song featured a singer, a guitar, and drums. Your phone recording contains a few piano notes and the sound of the room. What could a search engine use to connect the two?
+A familiar tune suddenly comes to mind, but you cannot remember its name. How do you find the song if you cannot recall any lyrics? You could hum the tune into your phone or play it on any instrument you have handy. If you happened to record a few seconds when you heard the song, you could use that clip directly.
 
-We chose a **five-second audio query** as a practical starting point. A few seconds can capture the rise and fall of a melody and its rhythm. Asking for a whole verse would exclude the listener who remembers only the hook. Someone who remembers a longer passage may also recall enough lyrics to search by text.
+We chose a **five-second audio query** because a few seconds can capture the shape and rhythm of a phrase. That may be all a listener remembers of a chorus or had time to record. How can a search engine recognize the same melody when someone hums it, plays it solo or sings it with a band?
 
-Given an audio query, the system ranks recordings in a collection and proposes a playback interval in each one. These outputs answer two different questions. *Which song is it?* asks whether the recording is a performance of the right work. *Where should I start listening?* asks whether the proposed interval contains the phrase the listener remembers. A system can identify the song correctly and still take the listener to the wrong verse.
+Given an audio query, the system ranks recordings in a collection and proposes a playback interval in each one. These outputs answer two different questions. *Which song is it?* asks whether the recording is a performance of the right work. *Where should I start listening?* asks whether the proposed interval contains the phrase in the query. A system can identify the song correctly and still take the listener to the wrong verse.
 
-We use short excerpts from one performance to search for another performance of the same work in Covers80 and a subset of SHS100K. These recordings capture real changes in instrumentation, phrasing, and production. They leave open how well the system handles queries played or sung from memory, where the listener may omit a note or remember an interval incorrectly.
+In Covers80 and a subset of SHS100K, we use an excerpt from one recording to find another performance of the same work. This tests changes in instrumentation, phrasing and production. A listener humming or playing from memory may miss a note, and a phone recording may pick up background noise. These cases require separate evaluation.
 
 Our design keeps a sequence of musical features for each recording. As Figure 1 shows, we can do most of the encoding before a listener submits a query. At search time, we look for the passage in each recording that best matches the entire query.
 
@@ -30,7 +30,7 @@ Our design keeps a sequence of musical features for each recording. As Figure 1 
 
 Our first baseline used [Chroma Energy Normalized Statistics (CENS)](https://www.audiolabs-erlangen.de/resources/MIR/FMP/C7/C7S2_CENS.html). Each frame summarizes the energy in twelve pitch classes, grouping notes an octave apart. Quantization and smoothing reduce sensitivity to small changes in loudness and timing. We compared two ways to search these frames. A sliding window tests each possible start at a fixed speed. Dynamic time warping (DTW) also lets the timing vary within a phrase.
 
-CENS located excerpts reliably in their source recordings. It was less successful at finding another performance of the same work. One possible explanation is the contribution of the accompaniment. Suppose the piano plays an E while the singer sustains the same E over a C major chord. The recording also contributes energy at C and G. Two songs with similar accompaniment can therefore look alike, while two performances of the same melody can look different. Allowing a flexible alignment still leaves those pitch profiles unchanged. We needed a representation that could use the musical context around each note.
+CENS located excerpts reliably in their source recordings. It was less successful at finding another performance of the same work. One possible explanation is the contribution of the accompaniment. Suppose the query contains a single hummed or played E. In the reference recording, a singer holds that E over a C major chord. The accompaniment adds energy at C and G. Two songs with similar accompaniment can therefore look alike, while two performances of the same melody can look different. Allowing a flexible alignment still leaves those pitch profiles unchanged. We needed a representation that could use the musical context around each note.
 
 ## 3. Choosing the representation and its time scale
 
@@ -50,7 +50,7 @@ In our exploratory comparisons, MERT with local alignment placed the correct rec
 
 ### 3.3 Could we search specifically for melody?
 
-[MERIT](https://arxiv.org/abs/2605.27346) averages MERT features over time and passes them through three learned projection heads. The heads produce separate vectors for melody, rhythm, and timbre. This gives us a way to compare the piano and vocal performances by melody and rhythm even when their timbres differ.
+[MERIT](https://arxiv.org/abs/2605.27346) averages MERT features over time and passes them through three learned projection heads. The heads produce separate vectors for melody, rhythm, and timbre. Could comparing melody and rhythm alone help us recognize a phrase across humming, a solo instrument and an accompanied recording despite their different timbres?
 
 We tried each head and an equal combination of melody and rhythm. The combination improved on plain mean pooling in our segment search. The remaining difficulty was timing. Pooling a five-second query into one vector leaves the matcher with a single comparison per candidate window. It cannot explicitly align the first three notes and then allow extra time for a held fourth note.
 
@@ -62,7 +62,7 @@ We also split both sides into shorter overlapping segments and tried ordered mat
 
 Our first MERT baseline used the final transformer layer. In a [public discussion about layer selection](https://huggingface.co/m-a-p/MERT-v1-330M/discussions/3), the authors explained that early layers often retain details such as singer identity, timbre, and pitch. Intermediate layers can capture musical relationships such as chords and key. Layers near the output can specialize in the pretraining task. They recommended testing layers on the intended application.
 
-We wanted enough pitch detail to distinguish two short phrases and enough context to recognize one phrase across instruments. We therefore compared all 24 layers, with and without standardization, and tried combining layers. We revisited the strongest single layers after changing how we built the reference index. **Layer 9** gave the most consistent first-place retrieval across our two collections in that configuration. Layer mixtures added work without a dependable advantage. The choice of layer 9 comes from our own comparisons.
+We wanted enough pitch detail to distinguish two short phrases and enough context to recognize a phrase across changes in timbre and instrumentation. We therefore compared all 24 layers, with and without standardization, and tried combining layers. We revisited the strongest single layers after changing how we built the reference index. **Layer 9** gave the most consistent first-place retrieval across our two collections in that configuration. Layer mixtures added work without a dependable advantage. The choice of layer 9 comes from our own comparisons.
 
 For each five-second input at 24 kHz, we take 375 layer-9 vectors and average consecutive groups of 15. This gives **25 ordered frames**, each covering 200 ms and retaining all 1,024 coordinates. Figure 2 shows how this reduces the cost of alignment while preserving the progression of the phrase.
 
@@ -86,7 +86,7 @@ Centering removes the shared offset. Dividing by the standard deviation expresse
 
 ## 5. Combining overlapping views of the recording
 
-The listener chooses the starting point of the query. Our first index imposed its own boundaries every five seconds. If the chorus begins six seconds into the reference and the remembered phrase ends at eleven seconds, that phrase crosses the boundary at ten seconds. DTW can cross the boundary, but the encoder that produced the earlier frames never heard the end of the phrase. We had already observed that changing the surrounding audio could change the representation of the same sound.
+The listener chooses the starting point of the query. Our first index imposed its own boundaries every five seconds. A matching phrase that runs from second six to second eleven of the reference recording crosses the boundary at ten seconds. DTW can cross the boundary, but the encoder that produced the earlier frames never heard the end of the phrase. We had already observed that changing the surrounding audio could change the representation of the same sound.
 
 We therefore encode a five-second reference window **every second**. One window now covers the entire phrase from 6 to 11 seconds. Figure 3 follows a single frame centered at 7.5 seconds through all five windows that contain it.
 
@@ -110,9 +110,9 @@ We also gave more weight to frames near the center of a window, where the encode
 
 ## 6. Ranking songs and locating the phrase
 
-Suppose the listener pauses briefly before the last piano note. Even if a fixed-speed comparison aligns the first notes perfectly, it can miss the last one. [Subsequence dynamic time warping](https://www.audiolabs-erlangen.de/resources/MIR/FMP/C7/C7S2_SubsequenceDTW.html) lets us adjust the timing locally and search for the phrase anywhere in a song.
+Suppose the pause before the final note is half a beat longer in the query than in the reference recording. Even if a fixed-speed comparison aligns the first notes perfectly, it can miss the last one. [Subsequence dynamic time warping](https://www.audiolabs-erlangen.de/resources/MIR/FMP/C7/C7S2_SubsequenceDTW.html) lets us adjust the timing locally and search for the phrase anywhere in a song.
 
-Our early five-second comparison gave no clear accuracy advantage to DTW over fixed-speed sliding. We retained DTW for its ability to return an interval whose duration follows the performance. A five-second piano query can match a vocal phrase that lasts slightly longer or ends a little sooner.
+Our early five-second comparison gave no clear accuracy advantage to DTW over fixed-speed sliding. We retained DTW for its ability to return an interval whose duration follows the performance. A phrase that lasts five seconds in the query may be slightly longer or shorter in the reference recording.
 
 For each recording, we compare every query frame $q_i$ with every stored frame $r_j$ using the cosine distance $\max(0, 1-q_i^\top r_j)$. A path must cover the entire query in order. It may start and finish anywhere in the recording. We allow steps of $(1,1)$, $(1,2)$, and $(2,1)$, where the first number counts query frames and the second counts reference frames. We include the intervening cell in the cost of a longer step. These constraints let one performance stretch a note while limiting how far a path can stretch a single sound.
 
@@ -124,7 +124,7 @@ The winning path gives a playback interval at 200 ms resolution. In Figure 4, th
 
 *Figure 4. Illustrative alignment. Time runs down the rows for the query and across the columns for the recording. Both phrases last five seconds, yet the notes in the middle occur at different times.*
 
-The proposed interval gives the listener a way to check a result immediately. Our cross-version labels identify performances of the same work, but they do not specify which passages correspond. Verifying that the returned interval contains the remembered melody requires passage-level annotations. Song retrieval and passage localization therefore remain separate evaluation questions.
+The proposed interval gives the listener a way to check a result immediately. Our cross-version labels identify performances of the same work, but they do not specify which passages correspond. Verifying that the returned interval contains the phrase in the query requires passage-level annotations. Song retrieval and passage localization therefore remain separate evaluation questions.
 
 ## 7. Learning from alternate performances
 
@@ -178,7 +178,7 @@ With the same contrastive loss, adding the rank-32 correction raised R@1 from 38
 
 **Including all eligible SHS works.** A separate training run used 2,400 recordings, including the 66 flagged work IDs. It reached 47.88% R@1, 68.56% R@10 and 0.5513 MRR. Its matched frozen control reached 35.56%, 59.06% and 0.4346. Training may have exposed this model to the test repertoire. We report it only to document the effect of changing the training pool.
 
-Title filtering can miss alternate titles. We also used Covers80 during earlier system design. These results support the learned metric on this collection. They leave open how well it handles entirely new repertoires, a listener humming from memory or the precise location of the intended passage.
+Title filtering can miss alternate titles. We also used Covers80 during earlier system design. These results support the learned metric on this collection. Further tests should cover unfamiliar songs, humming and instrumental performances from memory, and clips recorded in everyday settings. The accuracy of the suggested intervals also remains open.
 
 The [benchmark protocol](docs/benchmark.md) documents the sampling and training rules. The [metrics](results/metrics.csv), [per-query rankings](results/rankings.csv) and [paired intervals](results/paired.csv) contain the full results.
 
@@ -356,7 +356,7 @@ The four executables in [apps](apps/CMakeLists.txt) select inputs, parse options
 
 ### 12.3 Following a five-second request
 
-A microphone recording may be longer than five seconds. The WaveSurfer region and the slider share one start position, clamped between zero and the duration minus five seconds. [sliceWav](web/src/audio.ts) rounds this position to a sample offset and copies five seconds from the mono buffer. At 48 kHz that yields 240,000 samples. Previewing or moving the selection leaves the collection unchanged.
+Listeners can record themselves humming or playing an instrument, or open a clip they already recorded. For longer inputs they can select any five consecutive seconds. The WaveSurfer region and the slider share one start position, clamped between zero and the duration minus five seconds. [sliceWav](web/src/audio.ts) rounds this position to a sample offset and copies five seconds from the mono buffer. At 48 kHz that yields 240,000 samples. Previewing or moving the selection leaves the collection unchanged.
 
 ![The browser posts a WAV clip. Serve decodes it. Library locks the search engine for inference. Playback follows a separate request for the chosen recording.](docs/figures/query-flow.png)
 
@@ -455,6 +455,6 @@ Holding features and checkpoints fixed reproduced all 12,800 target ranks, first
 
 ## 13. Conclusion
 
-The listener in our opening example wants to recognize a tune and hear the relevant passage. Keeping the five seconds in order lets us offer both a ranked recording and a place to start listening. The strongest evidence concerns the first part of that task. With the encoder, reference windows and alignment rule held fixed, learning a dense transformation raised first-place recall by 14.00 percentage points over the frozen baseline on the title-filtered comparison. That amounts to 224 additional correct first choices per 1,600 queries on average.
+For the listener who cannot name a familiar tune, hearing the matching phrase is a direct way to check a suggested song. Keeping the five seconds in order lets us offer both a ranked recording and a place to start listening. The strongest evidence concerns the first part of that task. With the encoder, reference windows and alignment rule held fixed, learning a dense transformation raised first-place recall by 14.00 percentage points over the frozen baseline on the title-filtered comparison. That amounts to 224 additional correct first choices per 1,600 queries on average.
 
-A useful next test would ask listeners to sing or play a phrase from memory and have annotators mark every corresponding passage, including repeated choruses, in each target recording. We could then report how often the correct song appears in the first ten results and, separately, how often its suggested playback interval overlaps a marked passage. That would tell us when a listener who found the right song could also hear the part they remembered.
+A useful next study would compare three kinds of query. Listeners could hum a phrase from memory, play it on an instrument of their choice or record a short clip while the song is playing. For each group we would measure how often the correct song appears in the top ten. Annotators could mark every occurrence of the phrase in the target recording, including repeated choruses. We could then check how often the suggested interval overlaps a marked passage for each type of query.
