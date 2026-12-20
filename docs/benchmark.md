@@ -50,7 +50,7 @@ A separate fit trains the selected method on all eligible SHS works, including k
 | Table | Works | Candidates | Queries | Normalization |
 |---|---:|---:|---:|---|
 | `covers80` · primary | 80 | 80 | 1,600 | Title-filtered SHS only |
-| `legacy60` · regression | 60 | 60 | 360 | Original frozen Covers80 development statistics |
+| `legacy60` · historical comparison | 60 | 60 | 360 | Original frozen Covers80 development statistics |
 | `overlap80` · diagnostic | 80 | 80 | 1,600 | Full eligible SHS including overlapping titles |
 
 In the primary and diagnostic tables we partition each of 160 recordings into ten equal time regions. Within each region, a seeded generator draws up to 128 candidate start samples and selects the first active clip. If a region lacks an active clip, we repartition that recording from its first to last active half-second bin and repeat. This avoids a silent query at the end of the Phil Collins recording of *Tomorrow Never Knows*. All crops must pass the activity rule. We store the exact [crop instructions](../assets/queries.csv).
@@ -61,7 +61,7 @@ R@1, R@5 and R@10 measure the fraction of queries whose target appears within th
 
 ## Verification
 
-The [regression check](../results/benchmark.json) found zero changes in target rank or first-place identity across 360 historical C-L9 queries. An independent CPU implementation rebuilt fused references by timestamp, recomputed DTW for 5,760 query-recording pairs and [replayed 80 rankings](../results/audit.csv) across methods, tables and search directions. All sampled target ranks, first-place predictions and winning intervals matched. The maximum absolute difference in winning score was below 0.00000007. This verifies numerical agreement. The correctness of a cross-version playback interval still requires human annotations.
+The [historical comparison](../results/benchmark.json) found zero changes in target rank or first-place identity across 360 historical C-L9 queries. An independent CPU implementation rebuilt fused references by timestamp, recomputed DTW for 5,760 query-recording pairs and [replayed 80 rankings](../results/audit.csv) across methods, tables and search directions. All sampled target ranks, first-place predictions and winning intervals matched. The maximum absolute difference in winning score was below 0.00000007. This verifies numerical agreement. The correctness of a cross-version playback interval still requires human annotations.
 
 ## Residual rank study
 
@@ -100,7 +100,7 @@ We evaluate the change from 24 to 40 works at fixed update counts, plus smaller 
 
 ## CoverHunter comparison
 
-We use the [published implementation and pretrained generator](https://github.com/Liu-Feng-deeplearning/CoverHunter/tree/8ab82d040f779195ff652afbc624aa3fce2ea6b0#evaluation) at revision `8ab82d04` and checkpoint `g_00000040`. The authors report SHS100K training with Covers80 excluded. We did not independently reconstruct their training set. The archived input loader (`hunter_features.py` at the `python-wsl-baseline` tag) pins both SHA-256 checksums. All CoverHunter weights stay frozen.
+We use the [published implementation and pretrained generator](https://github.com/Liu-Feng-deeplearning/CoverHunter/tree/8ab82d040f779195ff652afbc624aa3fce2ea6b0#evaluation) at revision `8ab82d04` and checkpoint `g_00000040`. The authors report SHS100K training with Covers80 excluded. We did not independently reconstruct their training set. All CoverHunter weights stay frozen.
 
 For each [query timestamp](../assets/queries.csv), the input is the same 80,000 mono samples at 16 kHz used before MERT resampling. Each crop is independently peak-normalized and transformed by the published PyCqt code at a 40 ms hop. The index builder also transforms each complete reference. The model uses 96 frequency bins, averages consecutive non-overlapping triples of frames and outputs one 128-dimensional vector per block. We normalize each vector to unit length and rank recordings by the maximum cosine over query and reference block pairs.
 
@@ -116,4 +116,4 @@ The published configuration uses 135-second blocks with a 135-second hop. It alw
 
 The last four modes are our exploratory adaptations. Repetition happens before averaging triples. All five modes use identical galleries, target labels, ties and metrics. The extra `whole` check uses the published block rule for both sides and one query per recording. We exclude it from the five-second comparison. We evaluate recording retrieval only. A winning block does not establish a correct time alignment.
 
-The archived benchmark (`hunter_benchmark.py` at the same tag) checks each timestamp against the manifest and cached MERT inputs. It checks reference starts against the upstream cutter and compares the score matrices and first choices for every search using the published reference blocks against the upstream scorer. It also checks the target rank and winner of each replayed MERT run against the [rank study](../results/rank_study/rankings.csv.gz). The [paired intervals](../results/coverhunter/paired.csv) subtract CoverHunter from the mean of the three title-filtered Dense runs, average the 20 queries within each work and resample 80 works with replacement 10,000 times. These intervals condition on the training runs and galleries. They are descriptive for the best of several configurations selected on Covers80.
+The benchmark checks each timestamp against the manifest and cached MERT inputs. It checks reference starts against the upstream cutter and compares the score matrices and first choices for every search using the published reference blocks against the upstream scorer. It also checks the target rank and winner of each replayed MERT run against the [rank study](../results/rank_study/rankings.csv.gz). The [paired intervals](../results/coverhunter/paired.csv) subtract CoverHunter from the mean of the three title-filtered Dense runs, average the 20 queries within each work and resample 80 works with replacement 10,000 times. These intervals condition on the training runs and galleries. They are descriptive for the best of several configurations selected on Covers80.

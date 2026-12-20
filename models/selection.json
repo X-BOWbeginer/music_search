@@ -31,6 +31,5 @@
   "full_recordings": 2400,
   "full_works": 116,
   "seconds": 279.280999999959,
-  "device": "NVIDIA GeForce RTX 4060 Ti",
-  "peak_torch_mib": 1024.1393966674805
+  "device": "NVIDIA GeForce RTX 4060 Ti"
 }
