@@ -1,8 +1,13 @@
-*.sh text eol=lf
 *.cu text eol=lf
 *.cuh text eol=lf
 *.cc text eol=lf
 *.h text eol=lf
 *.cmake text eol=lf
 CMakeLists.txt text eol=lf
+Dockerfile text eol=lf
+.dockerignore text eol=lf
+/Makefile text eol=lf
+/compose.yaml text eol=lf
+/CMakePresets.json text eol=lf
+/.devcontainer/*.json text eol=lf
 *.pdf binary

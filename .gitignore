@@ -4,8 +4,16 @@
 *.log
 *.tmp
 .cache/
-.venv/
-.uv-cache/
-__pycache__/
-*.pyc
-.pytest_cache/
+
+/web/node_modules/
+/web/dist/
+/web/test-results/
+/web/playwright-report/
+
+# Local libraries, model exports and report previews
+*.duckdb
+*.duckdb.wal
+*.duckdb.tmp/
+*.library/
+*.onnx
+/tmp/pdfs/

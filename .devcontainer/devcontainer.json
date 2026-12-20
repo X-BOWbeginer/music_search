@@ -1,0 +1,20 @@
+{
+  "name": "music_search",
+  "dockerComposeFile": "../compose.yaml",
+  "service": "dev",
+  "workspaceFolder": "/workspace",
+  "remoteUser": "ubuntu",
+  "forwardPorts": [8080],
+  "shutdownAction": "stopCompose",
+  "postCreateCommand": "make build",
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-vscode.cpptools", "ms-vscode.cmake-tools"],
+      "settings": {
+        "cmake.useCMakePresets": "always",
+        "cmake.configureOnOpen": false,
+        "C_Cpp.default.compileCommands": "${workspaceFolder}/build/docker/compile_commands.json"
+      }
+    }
+  }
+}

@@ -1,10 +1,17 @@
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
 
-add_executable(music-search search.cc)
-target_link_libraries(music-search PRIVATE CLI11::CLI11 music_retrieval music_evaluation)
+add_executable(music_search search.cc)
+target_link_libraries(music_search PRIVATE CLI11::CLI11 spdlog::spdlog music_search_retrieval music_search_evaluation)
 
-add_executable(music-encode encode.cc)
-target_link_libraries(music-encode PRIVATE CLI11::CLI11 music_evaluation)
+add_executable(music_search_encode encode.cc)
+target_link_libraries(music_search_encode PRIVATE CLI11::CLI11 spdlog::spdlog music_search_evaluation)
 
-add_executable(music-train train.cc)
-target_link_libraries(music-train PRIVATE CLI11::CLI11 music_training music_io)
+add_executable(music_search_train train.cc)
+target_link_libraries(music_search_train PRIVATE CLI11::CLI11 spdlog::spdlog music_search_training music_search_io)
+
+add_executable(music_search_server server.cc)
+target_link_libraries(music_search_server PRIVATE CLI11::CLI11 spdlog::spdlog music_search_server_lib)
+
+if(BUILD_TESTING)
+  include(tests.cmake)
+endif()

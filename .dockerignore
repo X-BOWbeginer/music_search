@@ -1,0 +1,15 @@
+**
+!CMakeLists.txt
+!cmake/**
+!modules/**
+modules/**/*_test.cc
+!apps/**
+!assets/**
+!models/*.npz
+
+!web/package.json
+!web/package-lock.json
+!web/index.html
+!web/tsconfig.json
+!web/src/**
+!web/public/**

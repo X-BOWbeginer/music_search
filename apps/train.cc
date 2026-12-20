@@ -1,4 +1,4 @@
-#include "music/training/train.h"
+#include "training/train.h"
 
 #include <CLI/CLI.hpp>
 #include <filesystem>
@@ -6,11 +6,13 @@
 #include <stdexcept>
 #include <string>
 
-#include "music/io/npz.h"
+#include "common/logging.h"
+#include "io/npz.h"
 
 int main(int argc, char** argv) try {
   namespace fs = std::filesystem;
-  CLI::App app{"Refit a Dense metric from the frozen SHS split"};
+  music_search::InitLogging();
+  CLI::App app{"Refit the Dense metric on the frozen SHS split."};
   std::string pool = "filtered";
   fs::path output;
   int epochs = 7;
@@ -30,11 +32,11 @@ int main(int argc, char** argv) try {
     throw std::invalid_argument("Choose a new .npz output path");
   }
   if (output.has_parent_path()) fs::create_directories(output.parent_path());
-  auto metric = music::Refit(music::LoadWorks(pool == "all"), epochs, seed);
-  music::WriteMetric(output, metric.mean, metric.stddev, metric.weights);
-  std::cout << "Saved " << output << '\n';
+  auto metric = music_search::Refit(music_search::LoadWorks(pool == "all"), epochs, seed);
+  music_search::WriteMetric(output, metric.mean, metric.stddev, metric.weights);
+  spdlog::info("Saved {}", output.string());
   return 0;
 } catch (const std::exception& e) {
-  std::cerr << e.what() << '\n';
+  spdlog::error("{}", e.what());
   return 1;
 }

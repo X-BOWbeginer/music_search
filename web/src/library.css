@@ -1,0 +1,69 @@
+.library-open { color: #34362f; font-weight: 650 }
+.library-open span { border-radius: 18px; padding: 4px 9px; font-size: 12px; font-weight: 550; background: #eaeae1; color: #54564d }
+.library-open:hover, .library-open:hover span { color: #bc3614 }
+.library-open:hover span { background: #ffe5d8 }
+.library { width: min(910px, 95vw); max-height: 94vh; background: #f9f8f3; box-shadow: 0 28px 80px #17201435 }
+.library > section { height: min(840px, 90vh); display: flex; flex-direction: column; padding: 0 }
+.library-heading { padding: 25px 30px 21px }
+.library-heading h2 { font-size: 31px; letter-spacing: -1.6px }
+.library-heading p { margin-top: 6px; font-size: 13px; color: var(--faint); font-variant-numeric: tabular-nums }
+.library-heading .primary, .confirm .actions button { min-height: 43px; border-radius: 10px; font-size: 14px; padding: 0 17px; gap: 7px }
+.library-heading .primary { margin-left: auto }
+.filters { margin: 0 30px 19px; gap: 12px }
+.filters label, .filters select, .confirm input { display: flex; align-items: center; height: 42px; border-radius: 10px;
+  background: #fffefa; color: inherit; border: 1px solid #d9dacf; font: inherit; font-size: 14px; padding: 0 13px }
+.filters label { gap: 10px; flex: 1; color: #74766d }
+.filters input { flex: 1; border: 0; background: transparent; outline: 0; color: #25251e; min-width: 0 }
+.filters select { font-weight: 550; cursor: pointer; min-width: 145px }
+.filters label:focus-within, .confirm input:focus { outline: 2px solid #c64b25; outline-offset: 1px }
+.notice { margin: 0 30px 15px; display: flex; gap: 9px; font-size: 14px; background: #e3efe4; color: #2f6345; align-items: center;
+  border-radius: 10px; padding: 12px 15px; overflow-wrap: anywhere }
+.notice > div { max-height: 90px; overflow-y: auto }
+.notice.warning { color: #9c370c; background: #ffeadf }
+.notice span { display: flex; align-items: center; gap: 6px }
+.catalog { border-block: 1px solid var(--line); min-height: 0; flex: 1; overflow-y: auto; background: #fffefa; scrollbar-color: #cccac0 transparent }
+.catalog .blank { text-align: center; padding: 12vh 24px }
+.catalog article { padding: 0 30px }
+.catalog article:hover { background: #f7f6f0 }
+.catalog article.active { background: #fff1e6 }
+.library-row { display: flex; align-items: center; gap: 14px; min-height: 68px }
+.catalog article + article .library-row { border-top: 1px solid #eeede6 }
+.library-row .label { gap: 1px }
+.library-row .label strong { font-size: 15px }
+.library-row .label small { font-size: 13px }
+.library-row .mono { color: var(--faint); margin-right: 15px }
+.library-row .plain { font-size: 13px; margin-right: 11px }
+.library-row .listen { display: grid; place-items: center; position: relative }
+.listen .cover { height: 42px; width: 42px; border-radius: 6px }
+.listen span { display: grid; place-items: center; position: absolute; border-radius: 50%; background: #1f211ddd;
+  color: white; height: 26px; width: 26px }
+.listen:not(:disabled):hover span, .active .listen span { background: var(--orange) }
+.listen:disabled span { display: none }
+.library .icon { display: grid; place-items: center; height: 34px; width: 34px; border-radius: 9px; color: #53544e }
+.library .icon:hover:not(:disabled), .library .round:hover { color: #b93b1c; background: #ffe5d8 }
+.library .icon + .icon { margin-left: -10px }
+.library audio { display: block; width: calc(100% - 56px); margin-left: 56px; height: 50px; padding-bottom: 12px }
+.library footer { min-height: 66px; padding: 0 26px 0 30px; color: #505149 }
+.library footer .plain, .pages { font-size: 13px }
+.library footer .formats { font-size: 12px }
+.pages { display: flex; align-items: center; gap: 5px; font-weight: 600; font-variant-numeric: tabular-nums }
+.pages .icon { background: #eeeee7 }
+.pages .icon:disabled { opacity: .4 }
+.pages span { min-width: 49px; text-align: center }
+.confirm { background: #fffefa }
+.confirm form { padding: 28px }
+.confirm label { font-size: 14px; font-weight: 600; display: block; margin-top: 16px }
+.confirm input { margin-top: 6px; width: 100%; font-weight: 400 }
+.confirm p { margin-top: 14px; overflow-wrap: anywhere }
+.confirm [role=alert] { color: #ac3413 }
+.confirm .actions { justify-content: flex-end; margin: 25px 0 0 }
+@media(max-width:760px) {
+  .library-open span, .library footer .formats { display: none }
+  .library-heading, .library footer { padding-inline: 14px }
+  .filters, .notice { margin-inline: 14px }
+  .library-heading, .filters { flex-wrap: wrap; gap: 8px }
+  .library-heading .primary { margin-left: 0; margin-right: auto }
+  .library-row { gap: 6px; flex-wrap: wrap; padding: 7px 0 }
+  .library-row .label { flex-basis: 57% }
+  .catalog article { padding-inline: 14px }
+}

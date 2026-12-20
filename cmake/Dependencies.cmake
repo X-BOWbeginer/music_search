@@ -10,18 +10,9 @@ FetchContent_Declare(rapidcsv
 FetchContent_Declare(googletest
   URL https://codeload.github.com/google/googletest/tar.gz/refs/tags/v1.17.0
   URL_HASH SHA256=65fab701d9829d38cb77c14acdc431d2108bfdbf8979e40eb8ae567edf10b27c)
-FetchContent_MakeAvailable(CLI11 rapidcsv)
-if(BUILD_TESTING)
-  set(BUILD_GMOCK OFF CACHE BOOL "Build GoogleMock")
-  set(INSTALL_GTEST OFF CACHE BOOL "Install GoogleTest")
-  FetchContent_MakeAvailable(googletest)
-endif()
 
-set(MUSIC_DEPS "$ENV{HOME}/.local/opt/music-search" CACHE PATH "Native library prefix")
-list(PREPEND CMAKE_PREFIX_PATH "${MUSIC_DEPS}")
-find_package(CUDAToolkit 12 REQUIRED QUIET)
-find_path(CUBLAS_INCLUDE_DIR cublas_v2.h HINTS ${CUDAToolkit_INCLUDE_DIRS} REQUIRED)
-message(STATUS "CUDA ${CUDAToolkit_VERSION}, cuBLAS headers in ${CUBLAS_INCLUDE_DIR}")
+# Check system dependencies before downloading third-party archives.
+include("${CMAKE_CURRENT_LIST_DIR}/Cuda.cmake")
 find_package(LibArchive REQUIRED)
 
 function(import_audio_library name header)
@@ -35,4 +26,12 @@ endfunction()
 import_audio_library(sndfile sndfile.h)
 import_audio_library(soxr soxr.h)
 
+FetchContent_MakeAvailable(CLI11 rapidcsv)
+if(BUILD_TESTING)
+  set(BUILD_GMOCK OFF CACHE BOOL "Build GoogleMock")
+  set(INSTALL_GTEST OFF CACHE BOOL "Install GoogleTest")
+  FetchContent_MakeAvailable(googletest)
+endif()
 include("${CMAKE_CURRENT_LIST_DIR}/OnnxRuntime.cmake")
+
+include("${CMAKE_CURRENT_LIST_DIR}/Server.cmake")

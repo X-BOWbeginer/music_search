@@ -1,4 +1,4 @@
-#include "music/retrieval/search.h"
+#include "retrieval/search.h"
 
 #include <CLI/CLI.hpp>
 #include <filesystem>
@@ -8,13 +8,15 @@
 #include <string>
 #include <vector>
 
-#include "music/evaluation/covers80.h"
-#include "music/retrieval/index.h"
+#include "common/logging.h"
+#include "evaluation/covers80.h"
+#include "retrieval/index.h"
 
 namespace fs = std::filesystem;
 
 int main(int argc, char** argv) try {
-  CLI::App app{"Find another performance from five seconds of audio"};
+  music_search::InitLogging();
+  CLI::App app{"Find other performances of a song from five seconds of audio."};
   app.require_subcommand(1, 1);
   auto* build = app.add_subcommand("build", "Build a Covers80 or custom audio index");
   auto* search = app.add_subcommand("search", "Rank recordings and suggest playback intervals");
@@ -27,8 +29,9 @@ int main(int argc, char** argv) try {
   std::vector<std::string> audio;
   double start = 0;
   int top = 5;
+  bool prune = false;
   for (auto* command : {build, search, benchmark}) {
-    command->add_option("--index", index, "Index file under data/native by default");
+    command->add_option("--database", index, "DuckDB library path");
   }
   for (auto* command : {build, search}) {
     command->add_option("--model", model, "MERT layer 9 ONNX file")->capture_default_str();
@@ -40,7 +43,9 @@ int main(int argc, char** argv) try {
   build->add_option("--method", method, "Metric name or checkpoint.npz")->capture_default_str();
   build->add_option("--folder", folder, "Index a custom audio directory")
       ->excludes("--features")
-      ->needs("--index");
+      ->needs("--database");
+  build->add_flag("--prune", prune, "Remove recordings absent from the selected folder")
+      ->needs("--folder");
   search->add_option("audio", audio, "One or more audio files")->required();
   search->add_option("--start", start, "Start time in seconds")->check(CLI::NonNegativeNumber);
   search->add_option("--top", top, "Number of hits")
@@ -51,19 +56,20 @@ int main(int argc, char** argv) try {
 
   if (index.empty()) {
     if (!folder.empty() || fs::path(method).has_extension()) {
-      throw std::invalid_argument("Choose a separate --index for custom audio or checkpoints");
+      throw std::invalid_argument("Choose a separate --database for custom audio or checkpoints");
     }
-    index = fs::path("data/native") / (method + ".idx");
+    index = method == "rank_filtered" ? fs::path("data/music.duckdb")
+                                      : fs::path("data/native") / (method + ".duckdb");
   }
   if (*build) {
-    music::BuildIndex(index, method, features, folder, model);
+    music_search::BuildIndex(index, method, features, folder, model, prune);
   } else if (*benchmark) {
-    auto m = music::BenchmarkCovers80(index, features, output);
+    auto m = music_search::BenchmarkCovers80(index, features, output);
     std::cout << "Queries " << m.queries << ", hits " << m.hits << std::fixed
               << std::setprecision(6) << ", R@1 " << m.recall1 << ", R@5 " << m.recall5 << ", R@10 "
               << m.recall10 << ", MRR " << m.mrr << '\n';
   } else {
-    music::SearchEngine engine(index, model);
+    music_search::SearchEngine engine(index, model);
     for (const auto& file : audio) {
       auto hits = engine.Search(file, start, top);
       if (audio.size() > 1) std::cout << fs::path(file) << '\n';
@@ -77,6 +83,6 @@ int main(int argc, char** argv) try {
   }
   return 0;
 } catch (const std::exception& e) {
-  std::cerr << e.what() << '\n';
+  spdlog::error("{}", e.what());
   return 1;
 }

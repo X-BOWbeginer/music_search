@@ -1,0 +1,6 @@
+find_package(CUDAToolkit 12 REQUIRED QUIET)
+message(STATUS "CUDA ${CUDAToolkit_VERSION} targeting ${CMAKE_CUDA_ARCHITECTURES}")
+if(NOT TARGET CUDA::cublas)
+  message(FATAL_ERROR "The CUDA toolkit must include the cuBLAS development package.")
+endif()
+find_path(CUBLAS_INCLUDE_DIR cublas_v2.h HINTS ${CUDAToolkit_INCLUDE_DIRS} REQUIRED)
