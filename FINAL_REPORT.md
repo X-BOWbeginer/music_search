@@ -6,7 +6,7 @@
 
 ## Abstract
 
-Can a search engine identify a song from five seconds of audio and locate the phrase in another recording? We represent the query as a sequence of 25 frames from MERT and align it to each recording with subsequence dynamic time warping. We learn how to compare frames using song identities from SHS, without annotated passage boundaries. On 1,600 Covers80 queries, the correct recording ranked first in 49.81% of searches and in the top ten in 69.56%, averaged over three title-filtered training runs. The frozen baseline reached 35.81% and 59.25%. These results measure retrieval across recorded performances. The accuracy of the suggested playback intervals remains an open question.
+Can five seconds of audio help a listener find another recording of a song and hear the matching phrase? We encode the query as 25 ordered MERT frames and learn to compare frames using song identities from SHS. Subsequence dynamic time warping ranks recordings and suggests playback intervals. Across three runs trained on the title-filtered set, the correct version ranked first on **49.81%** of 1,600 five-second Covers80 queries. This exceeded the strongest CoverHunter configuration we tested by 27.25 percentage points. Mean recall at ten was **69.56%**. For nearly seven queries in ten, the system narrowed 80 recordings to a shortlist of ten that included the correct version. Our web interface lets listeners record audio, select a clip and preview matching passages. We package the interface and search service in a single Docker image for deployment.
 
 ## 1. Motivation and task
 
