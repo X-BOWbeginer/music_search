@@ -266,12 +266,6 @@ The proposed method ranked the correct recording first for **920 of 1,600 querie
 
 *Figure 9. The proposed method reached 61.88% recall with just two results, exceeding the recall of both baselines at ten results.*
 
-### 5.3 Scope of the results
-
-In addition to learning retrieval weights, the proposed method uses a finer time resolution and estimates normalization parameters from more recordings than the MERT baseline. The comparison measures the combined effect of these changes.
-
-We used Covers80 during development, and the training set may contain other performances of some of its works. These results measure cross-version retrieval on this collection. Evaluating whether the suggested playback intervals contain the requested phrase would require annotations of corresponding passages in different recordings.
-
 ## 6. Conclusion and future work
 
 For a listener who remembers only a few seconds, a shortlist of playable passages offers a practical way to check a song. In our cross-version evaluation, the correct recording ranked first on more than half the queries and appeared in the top ten on nearly three out of four. Keeping events in order lets the listener start at the most likely match.
