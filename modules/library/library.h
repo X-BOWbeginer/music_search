@@ -20,6 +20,10 @@ struct ImportResult {
   std::vector<std::string> errors;
 };
 
+struct LibraryStatus {
+  size_t recordings, revision;
+};
+
 struct LibraryStats {
   size_t recordings, frames;
   uintmax_t database_bytes, audio_bytes;
@@ -30,7 +34,7 @@ class Library {
   Library(const std::filesystem::path& directory, const std::filesystem::path& seed,
           const std::filesystem::path& root, const std::filesystem::path& model);
   std::vector<Track> Tracks() const;
-  size_t TrackCount() const;
+  LibraryStatus Status() const;
   std::optional<Track> FindTrack(const std::string& id) const;
   LibraryStats Stats() const;
   std::vector<Hit> Search(const Audio& audio);
@@ -49,6 +53,7 @@ class Library {
   Storage storage_;
   const std::string encoder_hash_;
   SearchEngine engine_;
+  size_t revision_ = 0;
   mutable std::mutex catalog_;
   std::mutex gpu_, writer_;
 };

@@ -156,7 +156,7 @@ Run `make serve` in the Dev Container. Run the `curl` examples on the host using
 
 | Method and path | Behavior |
 |---|---|
-| `GET /api/health` | Readiness and number of indexed recordings |
+| `GET /api/health` | Readiness, recording count and library revision |
 | `GET /api/library/stats` | Recording and frame counts, database and audio sizes, GPU vector bytes and the latest import job |
 | `GET /api/recordings` | Browse 12 entries per page with optional `q`, `page` and `sort` (title, artist or duration) |
 | `POST /api/recordings` | Send one multipart `audio` file per recording and receive a job ID with HTTP 202 |
@@ -179,7 +179,7 @@ curl --fail -H 'Content-Type: audio/wav' --data-binary @local/five-seconds.wav \
 
 This is a local application. It has no accounts or access control. Only mount trusted libraries and recordings you intend to make available to the listener.
 
-The server keeps one encoder and one gallery in memory. Concurrent searches share the same GPU buffers and execute one at a time. Health checks, metadata and playback run separately. The browser reflects completed library changes immediately.
+The server keeps one encoder and one gallery in memory. Concurrent searches share the same GPU buffers and execute one at a time. Health checks, metadata and playback run separately. The browser checks for changes when you open Library, return to the tab and every five seconds while the page is visible. A new library revision clears outdated matches.
 
 Only new recordings go through MERT. After each import batch the server prepares the replacement GPU gallery before committing the update, so it needs temporary memory for both galleries. The GPU figure in the dialog covers the resident frame vectors alone. Model and workspace allocations are additional. Removing a recording frees its unshared audio file. DuckDB can retain allocated space after deleting rows.
 

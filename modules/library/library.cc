@@ -53,9 +53,9 @@ std::vector<Track> Library::Tracks() const {
   return engine_.Tracks();
 }
 
-size_t Library::TrackCount() const {
+LibraryStatus Library::Status() const {
   std::lock_guard lock(catalog_);
-  return engine_.Tracks().size();
+  return {engine_.Tracks().size(), revision_};
 }
 
 std::optional<Track> Library::FindTrack(const std::string& id) const {
@@ -97,6 +97,7 @@ void Library::Reset() {
     std::scoped_lock lock(gpu_, catalog_);
     storage_.PublishReset();
     engine_.Replace(std::move(gallery));
+    ++revision_;
   } catch (...) {
     Collect();
     throw;
@@ -111,6 +112,7 @@ void Library::Commit(Database& db) {
   std::scoped_lock lock(gpu_, catalog_);
   db.Query("COMMIT");
   engine_.Replace(std::move(gallery));
+  ++revision_;
 }
 
 bool Library::Add(Database& db, const Upload& file) {
@@ -186,6 +188,7 @@ bool Library::Rename(const std::string& id, std::string title, std::string artis
           .empty())
     return false;
   engine_.Rename(id, std::move(title), std::move(artist));
+  ++revision_;
   return true;
 }
 

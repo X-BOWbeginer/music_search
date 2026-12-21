@@ -14,7 +14,7 @@ type Job = {
   errors: string[]
   error?: string
 }
-type Stats = { recordings: number; database_bytes: number; audio_bytes: number; vector_bytes: number; job: Job }
+type Stats = { database_bytes: number; audio_bytes: number; vector_bytes: number; job: Job }
 type Page = { recordings: Track[]; page: number; pages: number; total: number }
 type Action = { kind: 'reset' } | { kind: 'edit' | 'delete'; track: Track }
 
@@ -88,9 +88,9 @@ function Confirm({ action, cancel, saved }: { action: Action; cancel: () => void
   </dialog>
 }
 
-type Props = { count: number; onChange: () => void; onChoose: (track: Track) => void; disabled: boolean }
+type Props = { count: number; revision: number; onRefresh: () => void; onChoose: (track: Track) => void; disabled: boolean }
 
-export function Library({ count, onChange, onChoose, disabled }: Props) {
+export function Library({ count, revision, onRefresh, onChoose, disabled }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const picker = useRef<HTMLInputElement>(null)
   const [visible, setVisible] = useState(false)
@@ -103,16 +103,14 @@ export function Library({ count, onChange, onChoose, disabled }: Props) {
   const [action, setAction] = useState<Action>()
   const [job, setJob] = useState<Job>()
   const [uploading, setUploading] = useState(false)
-  const [revision, setRevision] = useState(0)
   const [notice, setNotice] = useState('')
   const [errors, setErrors] = useState<string[]>([])
   const busy = uploading || !!job?.running
 
   function dismiss() { setErrors([]); setNotice('') }
   function refresh() {
-    setRevision(v => v + 1)
     setPlaying('')
-    onChange()
+    onRefresh()
   }
   function close() {
     dialog.current?.close()
@@ -121,6 +119,7 @@ export function Library({ count, onChange, onChoose, disabled }: Props) {
     setList(undefined)
   }
   function show() {
+    onRefresh()
     document.querySelectorAll('audio').forEach(player => player.pause())
     setVisible(true)
     dialog.current?.showModal()
@@ -201,7 +200,7 @@ export function Library({ count, onChange, onChoose, disabled }: Props) {
         <div className="line library-heading">
           <div>
             <h2 id="library-heading">Music library</h2>
-            <p>{countLabel(stats?.recordings ?? count)}
+            <p>{countLabel(count)}
               {stats && <> · {size(stats.audio_bytes)} audio · {size(stats.database_bytes)} database · {size(stats.vector_bytes)} INT4 GPU vectors</>}</p>
           </div>
           <button className="primary" disabled={busy} onClick={() => picker.current?.click()}><Plus size={18}/>Add music</button>

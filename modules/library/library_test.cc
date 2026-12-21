@@ -121,16 +121,19 @@ TEST_F(TemporaryLibrary, PreservesEmptyAndEditedLibrariesAndRestoresSeed) {
     ASSERT_EQ(library.Tracks().size(), 1u);
     const auto track = library.Tracks().front();
     first = track.id;
-    EXPECT_EQ(library.TrackCount(), 1u);
+    EXPECT_EQ(library.Status().recordings, 1u);
     EXPECT_EQ(library.FindTrack(first).value().name, track.name);
     EXPECT_FALSE(library.FindTrack("unknown").has_value());
     auto copy = AudioPath(track);
     EXPECT_EQ(Contents(copy), original);
     EXPECT_FALSE(fs::equivalent(copy, song));
+    const auto revision = library.Status().revision;
     EXPECT_FALSE(library.Remove("unknown"));
+    EXPECT_EQ(library.Status().revision, revision);
     EXPECT_TRUE(library.Remove(first));
+    EXPECT_GT(library.Status().revision, revision);
     EXPECT_FALSE(fs::exists(copy));
-    EXPECT_EQ(library.TrackCount(), 0u);
+    EXPECT_EQ(library.Status().recordings, 0u);
     EXPECT_FALSE(library.FindTrack(first).has_value());
     EXPECT_TRUE(library.Search(clip).empty());
   }
@@ -148,7 +151,9 @@ TEST_F(TemporaryLibrary, PreservesEmptyAndEditedLibrariesAndRestoresSeed) {
     auto hits = library.Search(clip);
     ASSERT_EQ(hits.size(), 1u);
     added = hits.front().track.id;
+    const auto revision = library.Status().revision;
     EXPECT_TRUE(library.Rename(added, " My title ", "Artist"));
+    EXPECT_GT(library.Status().revision, revision);
     EXPECT_THROW(library.Rename(added, " ", ""), std::invalid_argument);
     EXPECT_EQ(library.FindTrack(added).value().title, "My title");
   }

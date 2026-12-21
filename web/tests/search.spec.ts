@@ -112,6 +112,35 @@ test('reject malformed requests and unknown recordings', async ({ request }) => 
   expect((await request.get('/api/recordings/not-a-real-id/audio')).status()).toBe(404)
 })
 
+test('refreshes a shared library and discards stale matches without editing the live library', async ({ page, request }) => {
+  const track = await findPlayable(request)
+  const status = await (await request.get('/api/health')).json()
+  await page.route('**/api/health', route => route.fulfill({ json: status }))
+  const row = await openRecording(page, track)
+  await row.getByRole('button', { name: 'Use as query' }).click()
+  await page.getByRole('button', { name: 'Search library' }).click()
+  await expect(page.locator('.row').first()).toBeVisible()
+
+  // A rename invalidates results even when the number of recordings stays the same.
+  status.revision++
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(page.locator('.row')).toHaveCount(0)
+
+  status.revision++
+  status.recordings = 0
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(page.locator('.library-open')).toContainText('0 recordings')
+  await expect(page.getByRole('button', { name: 'Search library' })).toBeDisabled()
+
+  status.revision++
+  status.recordings = 1
+  await page.locator('.library-open').click()
+  await expect(page.locator('.library-open')).toContainText('1 recording')
+  await expect(page.locator('.library-heading p')).toContainText('1 recording')
+  await page.getByRole('button', { name: 'Close library' }).click()
+  await expect(page.getByRole('button', { name: 'Search library' })).toBeEnabled()
+})
+
 test('mobile layout fits a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 760 })
   await page.goto('/')

@@ -10,8 +10,13 @@ import '@fontsource-variable/dm-sans'
 import '@fontsource-variable/space-grotesk'
 import './style.css'
 
+type LibraryStatus = { recordings: number; revision: number }
+
 function App() {
-  const [count, setCount] = useState<number | null>(null)
+  const [library, setLibrary] = useState<LibraryStatus | null>(null)
+  const count = library?.recordings ?? null
+  const health = useRef<AbortController>()
+  const revision = useRef<number>()
   const [recording, setRecording] = useState(false)
   const [clip, setClip] = useState<Clip | null>(null)
   const [loading, setLoading] = useState(false)
@@ -23,11 +28,32 @@ function App() {
   const help = useRef<HTMLDialogElement>(null)
   const job = useRef<AbortController>()
 
-  function refresh() {
-    void getJson<{ recordings: number }>('/api/health')
-      .then(body => setCount(body.recordings)).catch(() => setCount(-1))
+  async function refresh() {
+    health.current?.abort()
+    const task = health.current = new AbortController()
+    try {
+      const status = await getJson<LibraryStatus>('/api/health', { signal: task.signal })
+      if (task.signal.aborted) return
+      if (revision.current !== status.revision) setResults(null)
+      revision.current = status.revision
+      setLibrary(old => old?.revision === status.revision && old.recordings === status.recordings ? old : status)
+    } catch {
+      if (!task.signal.aborted) setLibrary({ recordings: -1, revision: -1 })
+    }
   }
-  useEffect(() => { refresh(); return () => job.current?.abort() }, [])
+  useEffect(() => {
+    void refresh()
+    window.addEventListener('focus', refresh)
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void refresh()
+    }, 5000)
+    return () => {
+      window.removeEventListener('focus', refresh)
+      window.clearInterval(timer)
+      health.current?.abort()
+      job.current?.abort()
+    }
+  }, [])
 
   function reset() {
     job.current?.abort()
@@ -66,10 +92,13 @@ function App() {
     setResults(null)
     const task = job.current = new AbortController()
     try {
+      const searchedRevision = revision.current
       const response = await getJson<ResultData>('/api/search', {
         method: 'POST', body: sliceWav(clip, start), signal: task.signal,
       })
-      if (!task.signal.aborted) setResults(response)
+      if (task.signal.aborted || searchedRevision !== revision.current) return
+      if (!response.results.length) void refresh()
+      setResults(response)
     } catch (e) {
       if (!task.signal.aborted) setError(e instanceof Error ? e.message : 'Search failed. Please try again.')
     } finally {
@@ -85,11 +114,11 @@ function App() {
       <div className="wrap line">
         <button className="brand" onClick={reset}><img src="/waveform.svg" alt=""/>Music Search</button>
         <div className="nav">
-          {count === null ? <span className="status">Connecting…</span>
-            : count < 0 ? <button className="plain" onClick={refresh}>Offline · Retry</button>
-            : <Library count={count} disabled={recording || loading || searching}
+          {library === null ? <span className="status">Connecting…</span>
+            : library.recordings < 0 ? <button className="plain" onClick={refresh}>Offline · Retry</button>
+            : <Library count={library.recordings} revision={library.revision} disabled={recording || loading || searching}
                 onChoose={track => void open(track, track.title)}
-                onChange={() => { setResults(null); refresh() }}/>}
+                onRefresh={refresh}/>}
           <button className="plain" aria-label="How it works" onClick={() => help.current?.showModal()}>
             <CircleHelp size={18}/><span>How it works</span>
           </button>

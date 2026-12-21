@@ -179,7 +179,9 @@ void Serve(Library& library, const std::string& host, int port, const fs::path& 
   });
 
   server.Get("/api/health", [&](const Request&, Response& res) {
-    Reply(res, {{"status", "ready"}, {"recordings", library.TrackCount()}});
+    const auto status = library.Status();
+    Reply(res,
+          {{"status", "ready"}, {"recordings", status.recordings}, {"revision", status.revision}});
   });
   server.Get("/api/library/stats", [&](const Request&, Response& res) {
     auto stats = library.Stats();
@@ -244,7 +246,7 @@ void Serve(Library& library, const std::string& host, int port, const fs::path& 
     if (!body.is_object() || body != Json{{"confirm", true}})
       return Reply(res, {{"error", "Confirm the library reset first."}}, 400);
     library.Reset();
-    Reply(res, {{"recordings", library.TrackCount()}});
+    Reply(res, {{"recordings", library.Status().recordings}});
   });
   server.Get(recording + "/audio", [&](const Request& req, Response& res) {
     auto track = library.FindTrack(req.matches[1].str());
