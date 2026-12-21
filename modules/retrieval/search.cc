@@ -51,7 +51,7 @@ void SearchEngine::Rename(const std::string& id, std::string title, std::string 
   }
 }
 
-std::vector<float> SearchEngine::Encode(const Audio& audio) {
+std::vector<PackedFrame> SearchEngine::Encode(const Audio& audio) {
   int frames = audio.samples.size() * kFps / audio.rate;
   return gallery_.gpu->Fuse(encoder_.Views(audio), frames);
 }

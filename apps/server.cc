@@ -10,7 +10,7 @@ int main(int argc, char** argv) try {
   music_search::InitLogging();
   CLI::App app{"Serve the Music Search web app and search API."};
   std::filesystem::path database = "data/music.duckdb";
-  std::filesystem::path model = "data/onnx/mert-l9.onnx";
+  std::filesystem::path model = "data/onnx/mert-l9-pool5.onnx";
   std::filesystem::path web = "web/dist", audio_root, library;
   std::string host = "127.0.0.1";
   int port = 8080;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cublas_v2.h>
+#include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
 #include <algorithm>
@@ -68,14 +69,14 @@ class Buffer {
 
 constexpr int kThreads = 256;
 
-__global__ void Normalize(float* values, const float* mean, const float* stddev, const float* gains,
+__global__ void Normalize(float* values, const float* mean, const float* stddev,
                           float* lengths = nullptr);
 
 class Blas {
  public:
   Blas() {
     Check(cublasCreate(&handle_));
-    Check(cublasSetMathMode(handle_, CUBLAS_PEDANTIC_MATH));
+    Check(cublasSetMathMode(handle_, CUBLAS_MATH_DISALLOW_REDUCED_PRECISION_REDUCTION));
   }
   ~Blas() { cublasDestroy(handle_); }
   Blas(const Blas&) = delete;
@@ -85,8 +86,17 @@ class Blas {
   void Multiply(cublasOperation_t op, int rows, int cols, const float* left, const float* right,
                 float* out, int inner = kDim, cublasOperation_t right_op = CUBLAS_OP_N) {
     const float one = 1, zero = 0;
-    Check(cublasSgemm(handle_, op, right_op, rows, cols, inner, &one, left, kDim, right, kDim,
-                      &zero, out, rows));
+    Check(cublasGemmEx(handle_, op, right_op, rows, cols, inner, &one, left, CUDA_R_32F, kDim,
+                       right, CUDA_R_32F, kDim, &zero, out, CUDA_R_32F, rows,
+                       CUBLAS_COMPUTE_32F_FAST_16F, CUBLAS_GEMM_DEFAULT));
+  }
+
+  void Similarities(const __half* gallery, const __half* query, float* output, int rows,
+                    int queries, int stride) {
+    const float one = 1, zero = 0;
+    Check(cublasGemmEx(handle_, CUBLAS_OP_T, CUBLAS_OP_N, rows, queries, kDim, &one, gallery,
+                       CUDA_R_16F, kDim, query, CUDA_R_16F, kDim, &zero, output, CUDA_R_32F, stride,
+                       CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT));
   }
 
  private:
@@ -97,6 +107,7 @@ struct Dtw {
   Buffer<float> similarities;
   Buffer<int> starts, offsets;
   Buffer<Match> matches;
+  std::vector<Match> Score(int count, const std::vector<int>& boundaries);
   std::vector<Match> Run(Blas& blas, const float* query, int count, const float* gallery,
                          const std::vector<int>& boundaries);
 };

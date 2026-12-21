@@ -1,14 +1,19 @@
-#include "cuda/device.cuh"
+#include "cuda/quantize.cuh"
 
 namespace music_search {
 
 std::vector<Match> Dtw::Run(Blas& blas, const float* query, int count, const float* gallery,
                             const std::vector<int>& boundaries) {
-  const int frames = boundaries.back(), songs = boundaries.size() - 1;
+  const int frames = boundaries.back();
   const int rows = count * kFrames;
-  offsets.Upload(boundaries.data(), boundaries.size());
   similarities.Reserve(size_t(rows) * frames);
   blas.Multiply(CUBLAS_OP_T, frames, rows, gallery, query, similarities.data());
+  return Score(count, boundaries);
+}
+
+std::vector<Match> Dtw::Score(int count, const std::vector<int>& boundaries) {
+  const int frames = boundaries.back(), songs = boundaries.size() - 1;
+  offsets.Upload(boundaries.data(), boundaries.size());
   std::vector<int> positions(count + 1);
   for (int i = 0; i <= count; ++i) positions[i] = i * kFrames;
   starts.Upload(positions.data(), positions.size());
@@ -21,8 +26,7 @@ std::vector<Match> Dtw::Run(Blas& blas, const float* query, int count, const flo
   return matches.Download(size_t(count) * songs);
 }
 
-__global__ void Normalize(float* values, const float* mean, const float* stddev, const float* gains,
-                          float* lengths) {
+__global__ void Normalize(float* values, const float* mean, const float* stddev, float* lengths) {
   __shared__ float sums[kThreads];
   float* row = values + blockIdx.x * kDim;
   int t = threadIdx.x;
@@ -30,7 +34,6 @@ __global__ void Normalize(float* values, const float* mean, const float* stddev,
   for (int i = t; i < kDim; i += kThreads) {
     float x = row[i];
     if (mean) x = (x - mean[i]) / stddev[i];
-    if (gains) x *= gains[i];
     row[i] = x;
     sum += x * x;
   }
@@ -76,7 +79,7 @@ struct SearchGpu::Impl {
     if (!std::all_of(metric.mean.begin(), metric.mean.end(), finite) ||
         !std::all_of(metric.weights.begin(), metric.weights.end(), finite) ||
         metric.mean.size() != kDim || metric.stddev.size() != kDim ||
-        (weight_count != 0 && weight_count != kDim && weight_count != kDim * kDim) ||
+        (weight_count != 0 && weight_count != kDim * kDim) ||
         !std::all_of(metric.stddev.begin(), metric.stddev.end(),
                      [](float x) { return x > 0 && std::isfinite(x); })) {
       throw std::invalid_argument("Invalid metric");
@@ -85,27 +88,24 @@ struct SearchGpu::Impl {
 
   void Standardize(const float* host, int rows) {
     raw.Upload(host, size_t(rows) * kDim);
-    Normalize<<<rows, kThreads>>>(raw.data(), mean.data(), stddev.data(), nullptr);
+    Normalize<<<rows, kThreads>>>(raw.data(), mean.data(), stddev.data());
     Check(cudaGetLastError());
   }
 
   Buffer<float>& Transform(Buffer<float>& input, int rows) {
     if (!weight_count) return input;
-    if (weight_count == kDim) {
-      Normalize<<<rows, kThreads>>>(input.data(), nullptr, nullptr, weights.data());
-      Check(cudaGetLastError());
-      return input;
-    }
     transformed.Reserve(size_t(rows) * kDim);
     blas.Multiply(CUBLAS_OP_N, kDim, rows, weights.data(), input.data(), transformed.data());
-    Normalize<<<rows, kThreads>>>(transformed.data(), nullptr, nullptr, nullptr);
+    Normalize<<<rows, kThreads>>>(transformed.data(), nullptr, nullptr);
     Check(cudaGetLastError());
     return transformed;
   }
 
   Blas blas;
   Dtw dtw;
-  Buffer<float> mean, stddev, weights, raw, merged, transformed, gallery;
+  Buffer<float> mean, stddev, weights, raw, merged, transformed;
+  Buffer<PackedFrame> packed, gallery;
+  Buffer<__half> tile, query;
   std::vector<int> offsets;
   size_t weight_count;
   int frames = 0;
@@ -115,7 +115,7 @@ struct SearchGpu::Impl {
 SearchGpu::SearchGpu(const Metric& metric) : impl_(std::make_unique<Impl>(metric)) {}
 SearchGpu::~SearchGpu() = default;
 
-std::vector<float> SearchGpu::Fuse(const std::vector<float>& views, int frames) {
+std::vector<PackedFrame> SearchGpu::Fuse(const std::vector<float>& views, int frames) {
   if (frames < kFrames || views.size() % kElements != 0 || views.size() > INT_MAX ||
       views.size() / kElements != (size_t(frames) + kFps - 1) / kFps) {
     throw std::invalid_argument("Invalid reference view grid");
@@ -125,9 +125,10 @@ std::vector<float> SearchGpu::Fuse(const std::vector<float>& views, int frames) 
   gpu.merged.Reserve(size_t(frames) * kDim);
   Merge<<<frames, kThreads>>>(gpu.raw.data(), gpu.merged.data(), views.size() / kElements);
   Check(cudaGetLastError());
-  Normalize<<<frames, kThreads>>>(gpu.merged.data(), nullptr, nullptr, nullptr);
+  Normalize<<<frames, kThreads>>>(gpu.merged.data(), nullptr, nullptr);
   Check(cudaGetLastError());
-  return gpu.Transform(gpu.merged, frames).Download(size_t(frames) * kDim);
+  Quantize(gpu.Transform(gpu.merged, frames).data(), frames, gpu.packed);
+  return gpu.packed.Download(frames);
 }
 
 void SearchGpu::CheckCapacity(int frames) {
@@ -135,13 +136,14 @@ void SearchGpu::CheckCapacity(int frames) {
   Check(cudaMemGetInfo(&free, &total));
   // Allow for the next gallery, one DTW query and runtime workspace.
   constexpr size_t margin = 128 * 1024 * 1024;
-  if (size_t(frames) * (kDim + kFrames) * sizeof(float) + margin > free)
+  if (size_t(frames) * (sizeof(PackedFrame) + kFrames * sizeof(float)) + margin > free)
     throw std::length_error("Not enough free GPU memory to refresh the library.");
 }
 
-void SearchGpu::SetGallery(const std::vector<float>& features, const std::vector<int>& offsets) {
+void SearchGpu::SetGallery(const std::vector<PackedFrame>& features,
+                           const std::vector<int>& offsets) {
   if (offsets.size() < 2 || offsets.size() > 65536 || offsets.front() != 0 ||
-      size_t(offsets.back()) * kDim != features.size()) {
+      size_t(offsets.back()) != features.size()) {
     throw std::invalid_argument("Invalid gallery offsets");
   }
   for (size_t i = 1; i < offsets.size(); ++i) {
@@ -161,8 +163,22 @@ std::vector<Match> SearchGpu::Search(const float* clips, int count) {
   }
   const int rows = count * kFrames;
   gpu.Standardize(clips, rows);
-  auto& query = gpu.Transform(gpu.raw, rows);
-  return gpu.dtw.Run(gpu.blas, query.data(), count, gpu.gallery.data(), gpu.offsets);
+  Quantize(gpu.Transform(gpu.raw, rows).data(), rows, gpu.packed);
+  gpu.query.Reserve(size_t(rows) * kDim);
+  Unpack<<<rows, kThreads>>>(gpu.packed.data(), gpu.query.data());
+  Check(cudaGetLastError());
+  // The whole index stays resident. Reuse a 32 MiB scratch buffer for FP16 operands.
+  constexpr int kTile = 16384;
+  gpu.tile.Reserve(size_t(std::min(gpu.frames, kTile)) * kDim);
+  gpu.dtw.similarities.Reserve(size_t(gpu.frames) * rows);
+  for (int first = 0; first < gpu.frames; first += kTile) {
+    int n = std::min(kTile, gpu.frames - first);
+    Unpack<<<n, kThreads>>>(gpu.gallery.data() + first, gpu.tile.data());
+    Check(cudaGetLastError());
+    gpu.blas.Similarities(gpu.tile.data(), gpu.query.data(), gpu.dtw.similarities.data() + first, n,
+                          rows, gpu.frames);
+  }
+  return gpu.dtw.Score(count, gpu.offsets);
 }
 
 }  // namespace music_search

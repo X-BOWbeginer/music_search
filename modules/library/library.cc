@@ -130,7 +130,7 @@ bool Library::Add(Database& db, const Upload& file) {
   auto artist = Label(audio.artist);
   const auto id = "u_" + hash;
   const auto name = hash + extension;
-  std::vector<float> frames;
+  std::vector<PackedFrame> frames;
   {
     std::lock_guard lock(gpu_);
     frames = engine_.Encode(audio);
@@ -142,7 +142,7 @@ bool Library::Add(Database& db, const Upload& file) {
       "title) "
       "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       {id, id, name, artist, std::to_string(double(audio.samples.size()) / audio.rate),
-       std::to_string(frames.size() / kDim), hash, title});
+       std::to_string(frames.size()), hash, title});
   db.WriteFrames(id, frames);
   return true;
 }

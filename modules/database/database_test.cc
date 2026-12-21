@@ -2,7 +2,7 @@
 
 #include <gtest/gtest.h>
 
-#include <limits>
+#include <cstring>
 #include <stdexcept>
 #include <vector>
 
@@ -10,65 +10,47 @@
 
 namespace music_search {
 namespace {
-
-TEST(Database, RestoresFrameOrderAcrossDifferentStorageAndGalleryOrders) {
+TEST(Database, RoundTripsPackedRecordingsInGalleryOrder) {
   Database db(":memory:", Database::Mode::kReadWrite);
-  db.Query(
-      "CREATE TABLE embeddings(recording_id VARCHAR NOT NULL, frame_index INTEGER NOT NULL, "
-      "embedding FLOAT[1024] NOT NULL)");
-  std::vector<float> first(kElements);
-  std::vector<float> second(2111 * kDim);
-  first[0] = 0.5f;
-  first.back() = -0.25f;
-  second[2049 * kDim + 20] = -0.125f;
-  second.back() = 0.625f;
+  db.Query("CREATE TABLE embeddings(recording_id VARCHAR PRIMARY KEY, embedding BLOB NOT NULL)");
+  std::vector<PackedFrame> first(kFrames), second(2111), out;
+  first.front().scales[1] = 0x3000;
+  first.back().codes[511] = 0x42;
+  second[2049].codes[511] = 0x7e;
   db.WriteFrames("second", second);
   db.WriteFrames("first", first);
-  std::vector<float> frames;
-  db.ReadFrames({"first", "second"}, {0, kFrames, kFrames + 2111}, frames);
+  db.ReadFrames({"first", "second"}, {0, kFrames, kFrames + 2111}, out);
   first.insert(first.end(), second.begin(), second.end());
-  EXPECT_EQ(frames, first);
-  EXPECT_THROW(db.ReadFrames({"first", "second"}, {0, kFrames, kFrames + 2110}, frames),
+  ASSERT_EQ(out.size(), first.size());
+  EXPECT_EQ(std::memcmp(first.data(), out.data(), out.size() * sizeof(PackedFrame)), 0);
+  EXPECT_EQ(db.Scalar("SELECT sum(octet_length(embedding)) FROM embeddings"),
+            std::to_string(out.size() * 544));
+  EXPECT_THROW(db.ReadFrames({"first", "first"}, {0, kFrames, kFrames + 2111}, out),
                std::runtime_error);
+  EXPECT_THROW(db.ReadFrames({"first", "second"}, {0, kFrames, kFrames + 2110}, out),
+               std::runtime_error);
+  EXPECT_THROW(db.WriteFrames("bad", std::vector<PackedFrame>(1)), std::invalid_argument);
 }
 
-TEST(Database, RejectsShortAndNonfiniteSequences) {
+TEST(Database, RejectsInvalidCodesScalesAndDamagedBlobs) {
   Database db(":memory:", Database::Mode::kReadWrite);
-  EXPECT_THROW(db.WriteFrames("short", std::vector<float>(kDim)), std::invalid_argument);
-  std::vector<float> invalid(kElements);
-  invalid[3] = std::numeric_limits<float>::infinity();
-  EXPECT_THROW(db.WriteFrames("invalid", invalid), std::runtime_error);
-}
-
-TEST(Database, RejectsWrongFrameShapesAndTypesBeforeCopying) {
-  for (const auto* type : {"FLOAT[16]", "DOUBLE[1024]", "FLOAT[]"}) {
-    Database db(":memory:", Database::Mode::kReadWrite);
-    db.Query(std::string(
-                 "CREATE TABLE embeddings(recording_id VARCHAR, frame_index INTEGER, embedding ") +
-             type + ")");
-    std::vector<float> data(kElements);
-    EXPECT_THROW(db.WriteFrames("wrong", data), std::runtime_error);
-    EXPECT_THROW(db.ReadFrames({"wrong"}, {0, kFrames}, data), std::runtime_error);
-  }
-}
-
-TEST(Database, RejectsNullCoordinatesMissingAndDuplicateFrames) {
-  Database db(":memory:", Database::Mode::kReadWrite);
-  db.Query(
-      "CREATE TABLE embeddings(recording_id VARCHAR, frame_index INTEGER, embedding FLOAT[1024])");
-  std::vector<float> data(kElements);
+  db.Query("CREATE TABLE embeddings(recording_id VARCHAR, embedding BLOB)");
+  std::vector<PackedFrame> data(kFrames), out;
   db.WriteFrames("song", data);
-  for (const auto* mutation : {"UPDATE embeddings SET embedding = array_resize([NULL]::FLOAT[], "
-                               "1024, 0) WHERE frame_index = 2",
-                               "UPDATE embeddings SET frame_index = NULL WHERE frame_index = 2",
-                               "UPDATE embeddings SET frame_index = 3 WHERE frame_index = 2",
-                               "DELETE FROM embeddings WHERE frame_index = 2"}) {
+  data[1].scales[0] = 0x7c00;
+  EXPECT_THROW(db.WriteFrames("bad", data), std::runtime_error);
+  data[1].scales[0] = 0;
+  data[0].codes[2] = 0x7f;
+  EXPECT_THROW(db.WriteFrames("bad", data), std::runtime_error);
+  for (auto statement :
+       {"UPDATE embeddings SET embedding=NULL", "UPDATE embeddings SET embedding='A'::BLOB",
+        "DELETE FROM embeddings", "UPDATE embeddings SET recording_id='wrong'",
+        "INSERT INTO embeddings SELECT * FROM embeddings"}) {
     db.Query("BEGIN TRANSACTION");
-    db.Query(mutation);
-    EXPECT_THROW(db.ReadFrames({"song"}, {0, kFrames}, data), std::runtime_error) << mutation;
+    db.Query(statement);
+    EXPECT_THROW(db.ReadFrames({"song"}, {0, kFrames}, out), std::runtime_error);
     db.Query("ROLLBACK");
   }
-  EXPECT_NO_THROW(db.ReadFrames({"song"}, {0, kFrames}, data));
 }
 
 TEST(Database, UsesBoundParametersAndRollsBackUncommittedUpdates) {

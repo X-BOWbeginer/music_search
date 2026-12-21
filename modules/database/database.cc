@@ -1,11 +1,9 @@
 #include "database/database.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstring>
 #include <memory>
 #include <stdexcept>
-#include <string_view>
 #include <unordered_map>
 
 #include "common/constants.h"
@@ -23,7 +21,6 @@ struct Handle {
 };
 
 using Result = Handle<duckdb_result, duckdb_destroy_result>;
-using Chunk = Handle<duckdb_data_chunk, duckdb_destroy_data_chunk>;
 
 void Check(duckdb_state state, const char* message) {
   if (state != DuckDBSuccess)
@@ -46,30 +43,15 @@ void Run(duckdb_connection connection, const std::string& sql, const Row& params
   Check(status, duckdb_result_error(&result.value));
 }
 
-bool IsEmbedding(duckdb_logical_type type) {
-  if (duckdb_get_type_id(type) != DUCKDB_TYPE_ARRAY || duckdb_array_type_array_size(type) != kDim)
-    return false;
-  Handle<duckdb_logical_type, duckdb_destroy_logical_type> element;
-  element.value = duckdb_array_type_child_type(type);
-  return duckdb_get_type_id(element.value) == DUCKDB_TYPE_FLOAT;
-}
-
-void CheckValid(duckdb_vector vector, size_t rows) {
-  auto* mask = duckdb_vector_get_validity(vector);
-  if (!mask) return;
-  // All 64 bits of a complete word must be valid. Ignore padding in the last word.
-  for (size_t i = 0; i < rows / 64; ++i) {
-    if (mask[i] != UINT64_MAX) throw std::runtime_error("Null embedding data");
-  }
-  for (size_t i = rows / 64 * 64; i < rows; ++i) {
-    if (!duckdb_validity_row_is_valid(mask, i)) throw std::runtime_error("Null embedding data");
-  }
-}
-
-void CheckSamples(const float* samples, size_t count) {
-  if (!samples ||
-      !std::all_of(samples, samples + count, [](float x) { return std::isfinite(x); })) {
-    throw std::runtime_error("Invalid embedding values");
+void Validate(const PackedFrame* data, size_t count) {
+  for (size_t i = 0; i < count; ++i) {
+    for (auto scale : data[i].scales) {
+      // A normalized vector cannot have a negative scale or one larger than 1.
+      if (scale > 0x3c00) throw std::runtime_error("Invalid INT4 scale");
+    }
+    for (auto value : data[i].codes) {
+      if ((value & 15) == 15 || (value >> 4) == 15) throw std::runtime_error("Invalid INT4 code");
+    }
   }
 }
 
@@ -129,112 +111,69 @@ std::string Database::FileHash(const std::filesystem::path& path) {
   return Scalar("SELECT sha256(content) FROM read_blob(?)", {path.string()});
 }
 
-void Database::WriteFrames(const std::string& id, const std::vector<float>& frames) {
-  static_assert(kDim == 1024);
-  const size_t count = frames.size() / kDim;
-  if (count < kFrames || frames.size() % kDim || count > INT32_MAX) {
+void Database::WriteFrames(const std::string& id, const std::vector<PackedFrame>& frames) {
+  if (frames.size() < kFrames || frames.size() > INT32_MAX / sizeof(PackedFrame))
     throw std::invalid_argument("Invalid frame count");
-  }
-  CheckSamples(frames.data(), frames.size());
-  Handle<duckdb_appender, duckdb_appender_destroy> appender;
-  Check(duckdb_appender_create(connection_, nullptr, "embeddings", &appender.value),
-        "Cannot open embeddings table");
-  if (duckdb_appender_column_count(appender.value) != 3)
-    throw std::runtime_error("Invalid embeddings table");
-  duckdb_logical_type types[] = {duckdb_appender_column_type(appender.value, 0),
-                                 duckdb_appender_column_type(appender.value, 1),
-                                 duckdb_appender_column_type(appender.value, 2)};
-  Chunk chunk;
-  if (duckdb_get_type_id(types[0]) == DUCKDB_TYPE_VARCHAR &&
-      duckdb_get_type_id(types[1]) == DUCKDB_TYPE_INTEGER && IsEmbedding(types[2])) {
-    chunk.value = duckdb_create_data_chunk(types, 3);
-  }
-  for (auto& type : types) duckdb_destroy_logical_type(&type);
-  if (!chunk.value)
-    throw std::runtime_error("Invalid embeddings table or chunk allocation failure");
-  for (size_t first = 0; first < count; first += duckdb_vector_size()) {
-    duckdb_data_chunk_reset(chunk.value);
-    const size_t rows = std::min<size_t>(duckdb_vector_size(), count - first);
-    auto ids = duckdb_data_chunk_get_vector(chunk.value, 0);
-    auto indices =
-        static_cast<int32_t*>(duckdb_vector_get_data(duckdb_data_chunk_get_vector(chunk.value, 1)));
-    auto samples = duckdb_array_vector_get_child(duckdb_data_chunk_get_vector(chunk.value, 2));
-    for (size_t i = 0; i < rows; ++i) {
-      duckdb_vector_assign_string_element(ids, i, id.c_str());
-      indices[i] = static_cast<int32_t>(first + i);
-    }
-    std::memcpy(duckdb_vector_get_data(samples), frames.data() + first * kDim,
-                rows * kDim * sizeof(float));
-    duckdb_data_chunk_set_size(chunk.value, rows);
-    auto status = duckdb_append_data_chunk(appender.value, chunk.value);
-    if (status != DuckDBSuccess) Check(status, duckdb_appender_error(appender.value));
-  }
-  auto status = duckdb_appender_close(appender.value);
-  if (status != DuckDBSuccess) Check(status, duckdb_appender_error(appender.value));
+  Validate(frames.data(), frames.size());
+  Handle<duckdb_prepared_statement, duckdb_destroy_prepare> statement;
+  auto status =
+      duckdb_prepare(connection_, "INSERT INTO embeddings VALUES (?, ?)", &statement.value);
+  Check(status, duckdb_prepare_error(statement.value));
+  Check(duckdb_bind_varchar(statement.value, 1, id.c_str()), "Cannot bind recording ID");
+  Check(duckdb_bind_blob(statement.value, 2, frames.data(), frames.size() * sizeof(PackedFrame)),
+        "Cannot bind packed frames");
+  Result result;
+  status = duckdb_execute_prepared(statement.value, &result.value);
+  Check(status, duckdb_result_error(&result.value));
 }
 
 void Database::ReadFrames(const std::vector<std::string>& ids, const std::vector<int>& offsets,
-                          std::vector<float>& frames) {
-  if (offsets.size() != ids.size() + 1 || offsets.front() != 0 || ids.empty()) {
+                          std::vector<PackedFrame>& frames) {
+  if (offsets.size() != ids.size() + 1 || offsets.front() != 0 || ids.empty())
     throw std::runtime_error("Invalid recording offsets");
-  }
-  std::unordered_map<std::string_view, size_t> positions;
+  std::unordered_map<std::string, size_t> positions;
   for (size_t i = 0; i < ids.size(); ++i) {
-    if (offsets[i + 1] <= offsets[i] || !positions.emplace(ids[i], i).second) {
+    if (offsets[i + 1] <= offsets[i] || !positions.emplace(ids[i], i).second)
       throw std::runtime_error("Invalid recording metadata");
-    }
   }
-  frames.resize(size_t(offsets.back()) * kDim);
-  std::vector<bool> seen(offsets.back());
-  size_t loaded = 0;
-  Handle<duckdb_prepared_statement, duckdb_destroy_prepare> statement;
-  auto status = duckdb_prepare(
-      connection_, "SELECT recording_id, frame_index, embedding FROM embeddings", &statement.value);
-  Check(status, duckdb_prepare_error(statement.value));
   Result result;
-  status = duckdb_execute_prepared_streaming(statement.value, &result.value);
-  Check(status, duckdb_result_error(&result.value));
-  Handle<duckdb_logical_type, duckdb_destroy_logical_type> embedding;
-  embedding.value = duckdb_column_logical_type(&result.value, 2);
+  Run(connection_, "SELECT recording_id, embedding FROM embeddings", {}, result);
   if (duckdb_column_type(&result.value, 0) != DUCKDB_TYPE_VARCHAR ||
-      duckdb_column_type(&result.value, 1) != DUCKDB_TYPE_INTEGER || !IsEmbedding(embedding.value))
-    throw std::runtime_error("Invalid embeddings table");
-  // Restore the original chronology without a full-table sort or a second gallery buffer.
-  for (;;) {
-    Chunk chunk;
-    chunk.value = duckdb_fetch_chunk(result.value);
-    if (!chunk.value) break;
-    const auto rows = duckdb_data_chunk_get_size(chunk.value);
-    auto keys = duckdb_data_chunk_get_vector(chunk.value, 0);
-    auto indices = duckdb_data_chunk_get_vector(chunk.value, 1);
-    auto embeddings = duckdb_data_chunk_get_vector(chunk.value, 2);
-    auto samples = duckdb_array_vector_get_child(embeddings);
-    CheckValid(keys, rows);
-    CheckValid(indices, rows);
-    CheckValid(embeddings, rows);
-    CheckValid(samples, rows * kDim);
-    auto names = static_cast<duckdb_string_t*>(duckdb_vector_get_data(keys));
-    auto numbers = static_cast<const int32_t*>(duckdb_vector_get_data(indices));
-    auto data = static_cast<const float*>(duckdb_vector_get_data(samples));
-    CheckSamples(data, rows * kDim);
-    for (idx_t j = 0; j < rows; ++j) {
-      std::string_view id(duckdb_string_t_data(&names[j]), duckdb_string_t_length(names[j]));
-      auto pos = positions.find(id);
-      if (pos == positions.end())
-        throw std::runtime_error("Unexpected embedding " + std::string(id));
-      const size_t i = pos->second;
-      if (numbers[j] < 0 || numbers[j] >= offsets[i + 1] - offsets[i]) {
-        throw std::runtime_error("Invalid frame number for " + std::string(id));
-      }
-      const size_t at = offsets[i] + numbers[j];
-      if (seen[at]) throw std::runtime_error("Duplicate frame for " + std::string(id));
-      seen[at] = true;
-      ++loaded;
-      std::memcpy(frames.data() + at * kDim, data + j * kDim, kDim * sizeof(float));
-    }
+      duckdb_column_type(&result.value, 1) != DUCKDB_TYPE_BLOB ||
+      duckdb_row_count(&result.value) != ids.size())
+    throw std::runtime_error("Invalid INT4 library");
+  frames.resize(offsets.back());
+  for (idx_t row = 0; row < ids.size(); ++row) {
+    std::unique_ptr<char, decltype(&duckdb_free)> id(duckdb_value_varchar(&result.value, 0, row),
+                                                     duckdb_free);
+    if (!id) throw std::runtime_error("Missing recording ID");
+    auto pos = positions.extract(id.get());
+    if (pos.empty()) throw std::runtime_error("Unexpected recording ID");
+    const size_t i = pos.mapped();
+    auto blob = duckdb_value_blob(&result.value, 1, row);
+    std::unique_ptr<void, decltype(&duckdb_free)> owner(blob.data, duckdb_free);
+    if (!blob.data || blob.size != size_t(offsets[i + 1] - offsets[i]) * sizeof(PackedFrame))
+      throw std::runtime_error("Invalid packed length for " + ids[i]);
+    std::memcpy(frames.data() + offsets[i], blob.data, blob.size);
   }
-  if (const auto* message = duckdb_result_error(&result.value)) throw std::runtime_error(message);
-  if (loaded != seen.size()) throw std::runtime_error("Incomplete embeddings");
+  Validate(frames.data(), frames.size());
 }
 
+std::vector<Row> Database::AudioShard(const std::filesystem::path& path) {
+  Result result;
+  Run(connection_, "SELECT id, audio.bytes FROM read_parquet(?)", {path.string()}, result);
+  std::vector<Row> records;
+  for (idx_t i = 0; i < duckdb_row_count(&result.value); ++i) {
+    std::unique_ptr<char, decltype(&duckdb_free)> id(duckdb_value_varchar(&result.value, 0, i),
+                                                     duckdb_free);
+    auto blob = duckdb_value_blob(&result.value, 1, i);
+    std::unique_ptr<void, decltype(&duckdb_free)> owner(blob.data, duckdb_free);
+    if (!id || !blob.size) throw std::runtime_error("Invalid SHS audio");
+    Row row;
+    row.emplace_back(id.get());
+    row.emplace_back(static_cast<const char*>(blob.data), blob.size);
+    records.push_back(std::move(row));
+  }
+  return records;
+}
 }  // namespace music_search

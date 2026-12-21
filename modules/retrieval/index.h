@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "common/metric.h"
+#include "common/packed.h"
 #include "io/catalog.h"
 
 namespace music_search {
@@ -15,7 +16,7 @@ struct Index {
   Metric metric;
   std::vector<Track> tracks;
   std::vector<int> offsets{0};
-  std::vector<float> frames;
+  std::vector<PackedFrame> frames;
 };
 
 void BuildIndex(const std::filesystem::path& path, const std::string& method,

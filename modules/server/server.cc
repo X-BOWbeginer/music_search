@@ -197,7 +197,7 @@ void Serve(Library& library, const std::string& host, int port, const fs::path& 
                 {"frames", stats.frames},
                 {"audio_bytes", stats.audio_bytes},
                 {"database_bytes", stats.database_bytes},
-                {"vector_bytes", stats.frames * kDim * sizeof(float)},
+                {"vector_bytes", stats.frames * sizeof(PackedFrame)},
                 {"job", imports.Status()}});
   });
   server.Get("/api/recordings",

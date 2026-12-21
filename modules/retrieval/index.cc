@@ -7,7 +7,6 @@
 #include <climits>
 #include <cmath>
 #include <map>
-#include <set>
 #include <stdexcept>
 
 #include "audio/encoder.h"
@@ -21,30 +20,23 @@ namespace fs = std::filesystem;
 namespace music_search {
 namespace {
 
-constexpr char kPipeline[] = "mert-l9-24k-5s-5hz-c-v1";
-constexpr char kOriginalEncoder[] =
-    "afb783a9691f6151d5c5bd4f10d1ab4327ce3f875a6596c89327ddfe6d9487ba";
+constexpr char kPipeline[] = "mert-l9-pool5-15hz-c-dense-int4-g64-v1";
+constexpr char kEncoder[] = "2f5acd4a9c29e892886f7f002081b667ce416f959e0b6a990f2daedf485d8a50";
 
 fs::path MetricPath(const std::string& method) {
-  static const std::set<std::string> supported = {"rank_filtered", "rank_all",    "frozen",
-                                                  "frozen_all",    "C-L9",        "residual",
-                                                  "full_shs",      "contrastive", "triplet"};
+  if (method == "pool5_int4") return "models/pool5_int4.npz";
   if (fs::path(method).extension() == ".npz") return method;
-  if (!supported.count(method)) throw std::invalid_argument("Unknown method " + method);
-  if (method == "C-L9") return "assets/covers_dev.npz";
-  auto name = method;
-  if (method == "frozen") name = "rank_filtered";
-  if (method == "frozen_all") name = "rank_all";
-  return "models/" + name + ".npz";
+  throw std::invalid_argument("Unknown method " + method);
 }
 
 Metric LoadMetric(const std::string& method) {
   auto arrays = ReadNpz(MetricPath(method));
-  Metric metric{arrays.values.at("mean"), arrays.values.at("std"), {}};
-  if (method != "frozen" && method != "frozen_all" && method != "C-L9") {
-    metric.weights = std::move(arrays.values.at("weights"));
-  }
-  return metric;
+  if (!arrays.integers.count("query_frames") ||
+      arrays.integers.at("query_frames").at(0) != kFrames ||
+      arrays.values.at("weights").size() != kDim * kDim)
+    throw std::runtime_error("Expected a Pooling 5 Dense checkpoint");
+  return {std::move(arrays.values.at("mean")), std::move(arrays.values.at("std")),
+          std::move(arrays.values.at("weights"))};
 }
 
 std::string DisplayName(std::string name) {
@@ -90,9 +82,7 @@ void InitSchema(Database& db, const Row& config) {
       "CREATE TABLE recordings(id VARCHAR PRIMARY KEY, work_id VARCHAR NOT NULL, "
       "name VARCHAR NOT NULL, artist VARCHAR NOT NULL, duration DOUBLE NOT NULL, "
       "frame_count INTEGER NOT NULL, source_hash VARCHAR NOT NULL)");
-  db.Query(
-      "CREATE TABLE embeddings(recording_id VARCHAR NOT NULL, frame_index INTEGER NOT NULL, "
-      "embedding FLOAT[1024] NOT NULL)");
+  db.Query("CREATE TABLE embeddings(recording_id VARCHAR PRIMARY KEY, embedding BLOB NOT NULL)");
   db.Query("INSERT INTO settings VALUES (?, ?, ?, ?, ?, ?)", config);
 }
 
@@ -111,9 +101,8 @@ void BuildIndex(const fs::path& path, const std::string& method, const fs::path&
   const bool covers = folder.empty();
   auto root = covers ? fs::path("data/audio/coversongs/covers32k") : folder.lexically_normal();
   if (root.has_relative_path() && root.filename().empty()) root = root.parent_path();
-  const auto model_hash = covers && features.lexically_normal() == "data/covers"
-                              ? std::string(kOriginalEncoder)
-                              : db.FileHash(model);
+  const auto model_hash = db.FileHash(model);
+  if (model_hash != kEncoder) throw std::runtime_error("Expected the pinned Pooling 5 encoder");
   db.Query("BEGIN TRANSACTION");
   InitSchema(db, {kPipeline, method, db.FileHash(MetricPath(method)), model_hash,
                   covers ? "covers80" : "folder", root.string()});
@@ -191,7 +180,7 @@ Index LoadIndex(const fs::path& path, const fs::path& model) {
 Index LoadIndex(Database& db, const std::string& encoder_hash) {
   auto settings = db.Query(
       "SELECT pipeline, method, metric_hash, encoder_hash, collection, audio_root FROM settings");
-  if (settings.size() != 1 || settings[0][0] != kPipeline)
+  if (settings.size() != 1 || settings[0][0] != kPipeline || settings[0][3] != kEncoder)
     throw std::runtime_error("Unknown database format");
   const auto& config = settings[0];
   if (db.FileHash(MetricPath(config[1])) != config[2] ||

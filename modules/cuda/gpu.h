@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "common/metric.h"
+#include "common/packed.h"
 
 namespace music_search {
 
@@ -17,9 +18,9 @@ class SearchGpu {
  public:
   explicit SearchGpu(const Metric& metric);
   ~SearchGpu();
-  std::vector<float> Fuse(const std::vector<float>& views, int frames);
+  std::vector<PackedFrame> Fuse(const std::vector<float>& views, int frames);
   static void CheckCapacity(int frames);
-  void SetGallery(const std::vector<float>& features, const std::vector<int>& offsets);
+  void SetGallery(const std::vector<PackedFrame>& features, const std::vector<int>& offsets);
   std::vector<Match> Search(const float* clips, int count);
 
  private:

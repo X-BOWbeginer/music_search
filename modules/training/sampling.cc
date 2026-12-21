@@ -39,8 +39,7 @@ std::vector<Example> SampleEpoch(const Works& works, std::mt19937& rng) {
       int other = candidates.empty() ? (i + 1 + pick(versions.size() - 1)) % versions.size()
                                      : candidates[pick(candidates.size())];
       int block = source.active[pick(source.active.size())];
-      examples.push_back(
-          {source.frames.data() + size_t(block) * kElements, &versions[other].frames});
+      examples.push_back({source.frames.data() + size_t(block) * kFrames, &versions[other].frames});
     }
   }
 }

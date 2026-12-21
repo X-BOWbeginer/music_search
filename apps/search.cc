@@ -23,9 +23,9 @@ int main(int argc, char** argv) try {
   auto* benchmark = app.add_subcommand("benchmark", "Evaluate the two Covers80 galleries");
 
   fs::path index, folder, output;
-  fs::path model = "data/onnx/mert-l9.onnx";
-  fs::path features = "data/covers";
-  std::string method = "rank_filtered";
+  fs::path model = "data/onnx/mert-l9-pool5.onnx";
+  fs::path features = "data/native/features";
+  std::string method = "pool5_int4";
   std::vector<std::string> audio;
   double start = 0;
   int top = 5;
@@ -58,8 +58,8 @@ int main(int argc, char** argv) try {
     if (!folder.empty() || fs::path(method).has_extension()) {
       throw std::invalid_argument("Choose a separate --database for custom audio or checkpoints");
     }
-    index = method == "rank_filtered" ? fs::path("data/music.duckdb")
-                                      : fs::path("data/native") / (method + ".duckdb");
+    index = method == "pool5_int4" ? fs::path("data/music.duckdb")
+                                   : fs::path("data/native") / (method + ".duckdb");
   }
   if (*build) {
     music_search::BuildIndex(index, method, features, folder, model, prune);

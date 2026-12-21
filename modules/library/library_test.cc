@@ -13,6 +13,7 @@
 
 #include "common/constants.h"
 #include "database/database.h"
+#include "io/npz.h"
 
 namespace fs = std::filesystem;
 
@@ -77,7 +78,7 @@ std::string Contents(const fs::path& file) {
 
 TEST_F(TemporaryLibrary, PreservesEmptyAndEditedLibrariesAndRestoresSeed) {
   const auto project = fs::path(MUSIC_SEARCH_TEST_ASSETS).parent_path();
-  const auto model = project / "data/onnx/mert-l9.onnx";
+  const auto model = project / "data/onnx/mert-l9-pool5.onnx";
   if (!fs::is_regular_file(model)) GTEST_SKIP() << "Install the encoder for the GPU library test";
   const auto source = path / "source";
   const auto song = source / "First.wav";
@@ -88,7 +89,11 @@ TEST_F(TemporaryLibrary, PreservesEmptyAndEditedLibrariesAndRestoresSeed) {
   WriteTone(path / "new.wav", 330);
   const auto original = Contents(song);
   const auto upload = Contents(path / "new.wav");
-  BuildIndex(seed, (project / "models/rank_filtered.npz").string(), {}, source, model);
+  const auto metric = path / "identity.npz";
+  std::vector<float> weights(kDim * kDim);
+  for (int i = 0; i < kDim; ++i) weights[i * kDim + i] = 1;
+  WriteMetric(metric, std::vector<float>(kDim), std::vector<float>(kDim, 1), weights);
+  BuildIndex(seed, metric.string(), {}, source, model);
   const auto seed_bytes = Contents(seed);
   const auto clip = ReadAudio(path / "new.wav", 0);
   std::string first, added;

@@ -43,7 +43,7 @@ class SearchEngine {
   int Frames() const { return gallery_.frames; }
   void Replace(Gallery gallery) noexcept { gallery_ = std::move(gallery); }
   void Rename(const std::string& id, std::string title, std::string artist);
-  std::vector<float> Encode(const Audio& audio);
+  std::vector<PackedFrame> Encode(const Audio& audio);
 
  private:
   Gallery gallery_;

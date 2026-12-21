@@ -32,7 +32,10 @@ void ReadBytes(archive* file, void* data, size_t bytes) {
 // Store little-endian arrays in row-major order.
 template <class T>
 void WriteArray(archive* file, std::string name, std::string shape, const T* data, size_t count) {
-  std::string type = sizeof(T) == 4 ? "<f4" : "<i8";
+  std::string type = sizeof(T) == 1   ? "|u1"
+                     : sizeof(T) == 2 ? "<f2"
+                     : sizeof(T) == 4 ? "<f4"
+                                      : "<i8";
   std::string header(kNpyV1Signature.begin(), kNpyV1Signature.end());
   header.push_back(static_cast<char>(kHeaderSize - kPrefixSize));
   header.push_back('\0');
@@ -91,9 +94,10 @@ Arrays ReadNpz(const std::filesystem::path& path, bool load_views) {
       Check(file, bytes % 2 == 0);
       arrays.half_frames.resize(bytes / 2);
       ReadBytes(file, arrays.half_frames.data(), bytes);
-    } else if (key == "active" && header.find("'|b1'") != std::string::npos) {
-      arrays.active.resize(bytes);
-      ReadBytes(file, arrays.active.data(), bytes);
+    } else if (key == "int4" && header.find("'|u1'") != std::string::npos) {
+      Check(file, bytes % sizeof(PackedFrame) == 0);
+      arrays.packed.resize(bytes / sizeof(PackedFrame));
+      ReadBytes(file, arrays.packed.data(), bytes);
     } else {
       throw std::runtime_error("Unsupported dtype in " + path.string() + " " + key);
     }
@@ -121,7 +125,9 @@ void WriteMetric(const std::filesystem::path& path, const std::vector<float>& me
   WriteNpz(path, [&](archive* file) {
     WriteArray(file, "mean", "1024,", mean.data(), mean.size());
     WriteArray(file, "std", "1024,", stddev.data(), stddev.size());
-    WriteArray(file, "weights", "1024, 1024", weights.data(), weights.size());
+    const int64_t frames = kFrames;
+    WriteArray(file, "query_frames", "", &frames, 1);
+    if (!weights.empty()) WriteArray(file, "weights", "1024, 1024", weights.data(), weights.size());
   });
 }
 
@@ -131,11 +137,35 @@ void WriteFeatures(const std::filesystem::path& path, const std::vector<float>& 
   const auto blocks = std::to_string(views.size() / kElements);
   const auto crops = std::to_string(offsets.size());
   WriteNpz(path, [&](archive* file) {
-    WriteArray(file, "views", blocks + ", 25, 1024", views.data(), views.size());
+    WriteArray(file, "views", blocks + ", " + std::to_string(kFrames) + ", 1024", views.data(),
+               views.size());
     WriteArray(file, "frames", "", &frames, 1);
-    WriteArray(file, "queries", crops + ", 25, 1024", queries.data(), queries.size());
+    WriteArray(file, "queries", crops + ", " + std::to_string(kFrames) + ", 1024", queries.data(),
+               queries.size());
     WriteArray(file, "offsets", crops + ",", offsets.data(), offsets.size());
   });
 }
 
+void WritePacked(const std::filesystem::path& path, const std::vector<PackedFrame>& frames,
+                 const std::vector<int64_t>& active) {
+  WriteNpz(path, [&](archive* file) {
+    WriteArray(
+        file, "int4", std::to_string(frames.size()) + ", " + std::to_string(sizeof(PackedFrame)),
+        reinterpret_cast<const uint8_t*>(frames.data()), frames.size() * sizeof(PackedFrame));
+    WriteArray(file, "eligible", std::to_string(active.size()) + ",", active.data(), active.size());
+  });
+}
+
+void WriteBlocks(const std::filesystem::path& path, const std::vector<float>& frames,
+                 const std::vector<int64_t>& active) {
+  auto half = std::make_unique<_Float16[]>(frames.size());
+  for (size_t i = 0; i < frames.size(); ++i) half[i] = static_cast<_Float16>(frames[i]);
+  WriteNpz(path, [&](archive* file) {
+    WriteArray(
+        file, "frames",
+        std::to_string(frames.size() / kElements) + ", " + std::to_string(kFrames) + ", 1024",
+        half.get(), frames.size());
+    WriteArray(file, "eligible", std::to_string(active.size()) + ",", active.data(), active.size());
+  });
+}
 }  // namespace music_search

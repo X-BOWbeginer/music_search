@@ -202,7 +202,7 @@ export function Library({ count, onChange, onChoose, disabled }: Props) {
           <div>
             <h2 id="library-heading">Music library</h2>
             <p>{countLabel(stats?.recordings ?? count)}
-              {stats && <> · {size(stats.audio_bytes)} audio · {size(stats.database_bytes)} database · {size(stats.vector_bytes)} GPU vectors</>}</p>
+              {stats && <> · {size(stats.audio_bytes)} audio · {size(stats.database_bytes)} database · {size(stats.vector_bytes)} INT4 GPU vectors</>}</p>
           </div>
           <button className="primary" disabled={busy} onClick={() => picker.current?.click()}><Plus size={18}/>Add music</button>
           <input ref={picker} type="file" aria-label="Add recordings" accept=".mp3,.wav,.flac,.ogg" multiple hidden

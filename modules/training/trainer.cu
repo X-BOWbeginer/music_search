@@ -4,7 +4,7 @@
 #include <iostream>
 #include <numeric>
 
-#include "cuda/device.cuh"
+#include "cuda/quantize.cuh"
 #include "training/train.h"
 
 namespace music_search {
@@ -16,50 +16,6 @@ constexpr int kWidth = 2 * kFrames - 1;
 constexpr int kAnchors = kBatch * kFrames;
 constexpr double kTemperature = 0.05;
 
-__global__ void Accumulate(const uint16_t* frames, int rows, double* sum) {
-  int d = blockIdx.x * blockDim.x + threadIdx.x;
-  double first = 0, second = 0;
-  for (int i = 0; i < rows; ++i) {
-    float x = __half2float(__ushort_as_half(frames[i * kDim + d]));
-    first += x;
-    second += x * x;
-  }
-  sum[d] += first;
-  sum[d + kDim] += second;
-}
-
-Metric Initialize(const Works& works) {
-  Buffer<uint16_t> raw;
-  Buffer<double> sum(std::vector<double>(2 * kDim, 0));
-  int64_t count = 0;
-  for (const auto& work : works) {
-    for (const auto& track : work) {
-      raw.Upload(track.frames.data(), track.frames.size());
-      int rows = track.frames.size() / kDim;
-      Accumulate<<<kDim / kThreads, kThreads>>>(raw.data(), rows, sum.data());
-      Check(cudaGetLastError());
-      count += rows;
-    }
-  }
-  auto moments = sum.Download(2 * kDim);
-  Metric result;
-  result.weights.resize(kParameters);
-  for (int d = 0; d < kDim; ++d) {
-    double mean = moments[d] / count;
-    double deviation = std::sqrt(moments[d + kDim] / count - mean * mean);
-    if (!std::isfinite(deviation) || deviation < 1e-6) throw std::runtime_error("Bad variance");
-    result.mean.push_back(mean);
-    result.stddev.push_back(deviation);
-    result.weights[d * kDim + d] = 1;
-  }
-  return result;
-}
-
-__global__ void Convert(const uint16_t* input, float* output) {
-  int i = blockIdx.x * blockDim.x + threadIdx.x;
-  output[i] = __half2float(__ushort_as_half(input[i]));
-}
-
 struct Cell {
   int query;
   int reference;
@@ -67,14 +23,16 @@ struct Cell {
   float derivative;
 };
 
-// Recover only the winning path. Its last 49 reference frames contain all legal starts.
+// Recover only the winning path. The last 2m - 1 frames contain all legal starts.
 void Trace(const float* similarities, int stride, int query, int offset, const Match& match,
            double derivative, std::vector<Cell>& cells) {
   int end = static_cast<int>(match.end), width = std::min(kWidth, end);
   int first = offset + end - width;
-  auto value = [&](int i, int j) {
-    return similarities[(query * kFrames + i) * stride + first + j];
-  };
+  float window[kFrames][kWidth];
+  Check(cudaMemcpy2D(
+      window, sizeof(window[0]), similarities + size_t(query * kFrames) * stride + first,
+      size_t(stride) * sizeof(float), width * sizeof(float), kFrames, cudaMemcpyDeviceToHost));
+  auto value = [&](int i, int j) { return window[i][j]; };
   auto cost = [&](int i, int j) { return std::max(0.0, 1.0 - value(i, j)); };
   double dp[kFrames][kWidth];
   int step[kFrames][kWidth];
@@ -171,9 +129,7 @@ __global__ void Adam(float* weights, const float* gradient, float* m, float* v, 
 class Trainer {
  public:
   explicit Trainer(const Metric& metric)
-      : mean_(metric.mean),
-        stddev_(metric.stddev),
-        weights_(metric.weights),
+      : weights_(metric.weights),
         moment_(std::vector<float>(kParameters)),
         variance_(std::vector<float>(kParameters)) {
     gradient_.Reserve(kParameters);
@@ -182,32 +138,30 @@ class Trainer {
   double Update(const Example* batch) {
     std::vector<int> offsets{0};
     for (int i = 0; i < kBatch; ++i) {
-      offsets.push_back(offsets.back() + batch[i].reference->size() / kDim);
+      offsets.push_back(offsets.back() + batch[i].reference->size());
     }
     const int rows = kAnchors + offsets.back();
     if (rows > INT_MAX / kDim) throw std::runtime_error("Training batch too large");
     const int elements = rows * kDim;
-    host_.resize(elements);
+    host_.resize(rows);
     for (int i = 0; i < kBatch; ++i) {
-      std::copy_n(batch[i].clip, kElements, host_.data() + i * kElements);
+      std::copy_n(batch[i].clip, kFrames, host_.data() + i * kFrames);
       const auto& ref = *batch[i].reference;
-      std::copy(ref.begin(), ref.end(), host_.data() + (kAnchors + offsets[i]) * kDim);
+      std::copy(ref.begin(), ref.end(), host_.data() + kAnchors + offsets[i]);
     }
-    raw_.Upload(host_.data(), elements);
+    raw_.Upload(host_.data(), rows);
     x_.Reserve(elements);
     y_.Reserve(elements);
     norms_.Reserve(rows);
-    Convert<<<elements / kThreads, kThreads>>>(raw_.data(), x_.data());
-    Normalize<<<rows, kThreads>>>(x_.data(), mean_.data(), stddev_.data(), nullptr);
+    Unpack<<<rows, kThreads>>>(raw_.data(), x_.data());
     Check(cudaGetLastError());
     blas_.Multiply(CUBLAS_OP_N, kDim, rows, weights_.data(), x_.data(), y_.data());
-    Normalize<<<rows, kThreads>>>(y_.data(), nullptr, nullptr, nullptr, norms_.data());
+    Normalize<<<rows, kThreads>>>(y_.data(), nullptr, nullptr, norms_.data());
     Check(cudaGetLastError());
 
     auto matches = dtw_.Run(blas_, y_.data(), kBatch, y_.data() + kAnchors * kDim, offsets);
-    auto similarities = dtw_.similarities.Download(size_t(kAnchors) * offsets.back());
     std::vector<Cell> cells;
-    double loss = Mine(matches, offsets, similarities.data(), cells);
+    double loss = Mine(matches, offsets, dtw_.similarities.data(), cells);
     cells_.Upload(cells.data(), cells.size());
     int pairs = 2 * cells.size();
     inputs_.Reserve(pairs * kDim);
@@ -231,19 +185,22 @@ class Trainer {
   Blas blas_;
   Dtw dtw_;
   int step_ = 0;
-  std::vector<uint16_t> host_;
-  Buffer<uint16_t> raw_;
+  std::vector<PackedFrame> host_;
+  Buffer<PackedFrame> raw_;
   Buffer<Cell> cells_;
-  Buffer<float> mean_, stddev_, weights_, moment_, variance_, gradient_;
+  Buffer<float> weights_, moment_, variance_, gradient_;
   Buffer<float> x_, y_, norms_, inputs_, deltas_;
 };
 
 }  // namespace
 
-Metric Refit(const Works& works, int epochs, unsigned seed) {
+Metric Refit(TrainingData data, int epochs, unsigned seed) {
+  const auto& works = data.works;
+  auto& metric = data.metric;
   if (works.size() < kBatch) throw std::invalid_argument("Insufficient SHS works");
   std::mt19937 rng(seed);
-  auto metric = Initialize(works);
+  metric.weights.assign(kParameters, 0);
+  for (int d = 0; d < kDim; ++d) metric.weights[d * kDim + d] = 1;
   Trainer trainer(metric);
   for (int epoch = 1; epoch <= epochs; ++epoch) {
     auto examples = SampleEpoch(works, rng);
@@ -259,7 +216,7 @@ Metric Refit(const Works& works, int epochs, unsigned seed) {
   for (float w : metric.weights) {
     if (!std::isfinite(w)) throw std::runtime_error("Non-finite metric");
   }
-  return metric;
+  return std::move(metric);
 }
 
 }  // namespace music_search

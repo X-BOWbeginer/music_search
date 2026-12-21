@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "common/packed.h"
+
 namespace music_search {
 
 using Row = std::vector<std::string>;
@@ -21,9 +23,10 @@ class Database {
   std::vector<Row> Query(const std::string& sql, const Row& params = {});
   std::string Scalar(const std::string& sql, const Row& params = {});
   std::string FileHash(const std::filesystem::path& path);
-  void WriteFrames(const std::string& id, const std::vector<float>& frames);
+  std::vector<Row> AudioShard(const std::filesystem::path& path);
+  void WriteFrames(const std::string& id, const std::vector<PackedFrame>& frames);
   void ReadFrames(const std::vector<std::string>& ids, const std::vector<int>& offsets,
-                  std::vector<float>& frames);
+                  std::vector<PackedFrame>& frames);
 
  private:
   duckdb_database database_ = nullptr;
