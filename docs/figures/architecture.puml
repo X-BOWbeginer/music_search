@@ -42,6 +42,6 @@ lib -down-> engine :  search / replace
 cli -down-> engine :  search
 storage -down-> db :  copy / check
 lib -down-> db :  transaction
-engine -down-> enc :  MERT L9
+engine -down-> enc :  MERT layer 9
 engine -down-> gpu :  fuse / align
 @enduml

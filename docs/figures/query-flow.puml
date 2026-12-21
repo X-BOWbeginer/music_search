@@ -34,7 +34,7 @@ lib -> engine : Search(clip, 10)
 engine -> enc : Query(clip, 0)
 enc --> engine : 75 x 1024
 engine -> gpu : Search(frames, 1)
-gpu -> gpu : Dense + INT4 + DTW
+gpu -> gpu : Linear transform, INT4 quantization\nand subsequence DTW
 gpu --> engine : one Match per track
 engine -> engine : RankMatches
 engine --> lib : up to 10 hits

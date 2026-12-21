@@ -4,7 +4,7 @@ This document describes the earlier 25-frame experiments. For the 75-frame INT4 
 
 ## Primary question
 
-Can a learned similarity function rank an alternate performance above unrelated recordings more often than C-L9? Each query in the primary benchmark lasts exactly five seconds. A matched comparison changes only the transformation applied to the query and the fused reference frames. The MERT encoder stays frozen and all MERT variants use the same subsequence DTW scoring rule. A separate [CoverHunter comparison](#coverhunter-comparison) evaluates complete retrieval systems.
+Can a learned similarity function rank an alternate performance above unrelated recordings more often than a baseline that directly aligns standardized MERT layer 9 features? Each query in the primary benchmark lasts exactly five seconds. A matched comparison changes only the transformation applied to the query and the fused reference frames. The MERT encoder stays frozen and all MERT variants use the same subsequence DTW scoring rule. A separate [CoverHunter comparison](#coverhunter-comparison) evaluates complete retrieval systems.
 
 ## Source separation
 
@@ -28,13 +28,13 @@ The original SHS release calls its partition test. Here it is a source of traini
 
 Each SHS recording is decoded to 24 kHz mono audio. MERT processes separate five-second blocks. After averaging groups of 15 consecutive outputs, each complete block contributes 25 ordered layer-9 vectors. We keep raw frame caches in float16 and compute the per-coordinate mean and standard deviation from training frames with double-precision accumulation. A query block needs at least eight active half-second bins out of ten, each with RMS above 0.003.
 
-Training uses non-overlapping blocks to cover the full corpus at lower encoding cost. A reference concatenates all complete blocks of another recording of the work. Retrieval uses method C with a one-second hop for every Covers80 system. This creates a difference in reference context between training and deployment. Training labels give song identity only. A five-second passage may be absent in the positive performance.
+Training uses non-overlapping blocks to cover the full corpus at lower encoding cost. A reference concatenates all complete blocks of another recording of the work. For Covers80 retrieval, the MERT systems start a five-second window every second and give equal weight to the reference vectors at each shared timestamp. This creates a difference in reference context between training and deployment. Training labels give song identity only. A five-second passage may be absent in the positive performance.
 
 A batch contains 24 distinct works, one excerpt per work and a different performance as the positive. The sampler prefers a different artist when available. It covers each eligible source recording in each epoch and resamples to complete work-distinct batches. Every update finds fresh DTW paths. During backpropagation we hold those path choices fixed and differentiate the cosine scores of the visited frame pairs.
 
 | Model | Parameters | Ranking loss |
 |---|---|---|
-| C-L9 | Frozen unit weights | None |
+| MERT layer 9 baseline | Frozen unit weights | None |
 | Triplet | 1,024 positive gains | Hinge loss with margin 0.1 against the highest-scoring wrong song |
 | Contrastive | 1,024 positive gains | Softmax cross-entropy over the positive and five hardest negatives at temperature 0.05 |
 | Residual | 1,024 gains and two rank-32 factors | The same six-way contrastive loss |
@@ -63,13 +63,13 @@ R@1, R@5 and R@10 measure the fraction of queries whose target appears within th
 
 ## Verification
 
-The [historical comparison](../results/benchmark.json) found zero changes in target rank or first-place identity across 360 historical C-L9 queries. An independent CPU implementation rebuilt fused references by timestamp, recomputed DTW for 5,760 query-recording pairs and [replayed 80 rankings](../results/audit.csv) across methods, tables and search directions. All sampled target ranks, first-place predictions and winning intervals matched. The maximum absolute difference in winning score was below 0.00000007. This verifies numerical agreement. The correctness of a cross-version playback interval still requires human annotations.
+The [historical comparison](../results/benchmark.json) found zero changes in target rank or first-place identity across 360 historical queries with the MERT baseline. An independent CPU implementation rebuilt fused references by timestamp, recomputed DTW for 5,760 query-recording pairs and [replayed 80 rankings](../results/audit.csv) across methods, tables and search directions. All sampled target ranks, first-place predictions and winning intervals matched. The maximum absolute difference in winning score was below 0.00000007. This verifies numerical agreement. The correctness of a cross-version playback interval still requires human annotations.
 
 ## Residual rank study
 
 This follow-up keeps the initial single-seed runs above intact. It uses the same five-second queries, reference fusion, encoder, DTW, SHS splits and loss as the original contrastive comparison. Every rank shares the same sampled audio batch for a given seed and update. The models have independent parameters, optimizer states and alignment paths.
 
-* Rank 0 trains the 1,024 diagonal gains alone. C-L9 keeps all gains fixed at one.
+* Rank 0 trains the 1,024 diagonal gains alone. The MERT baseline keeps all gains fixed at one.
 * Ranks 4, 8, 16, 32, 64, 128, 256 and 512 train the gains plus two factors with a total of 1,024 + 2,048r parameters. The rank limit applies to the correction. Every output frame still has 1,024 coordinates.
 * Dense directly trains all 1,048,576 entries of a square matrix initialized to the identity. It uses the same Adam learning rate of 0.0005 as the factors. This model has no log gains, so the log-gain penalty does not apply. The dense comparison changes the parameterization as well as the rank constraint.
 
@@ -84,7 +84,7 @@ Seeds 42, 123 and 2026 vary the initialization and the training samples. Each se
 | [Filtered](../results/rank_study/filtered.csv) | 1,165 recordings from 50 work IDs after title filtering | 1,600 queries against 80 candidates each |
 | [All](../results/rank_study/all.csv) | 2,400 eligible recordings from 116 work IDs including title matches | The same 1,600 queries and galleries |
 
-Each variant starts from scratch with its chosen epoch count in both pools. The larger pool has more updates per epoch. Both pools have their own frozen C-L9 control with the same calibration used by their learned models. We report the mean and sample standard deviation of three [individual runs](../results/rank_study/by_seed.csv). C-L9 is deterministic and has a single score. Reported values average metrics across seeds. A deployed model uses seed 42, fixed in advance.
+Each variant starts from scratch with its chosen epoch count in both pools. The larger pool has more updates per epoch. Each pool has a MERT baseline with the same calibration as its learned models. We report the mean and sample standard deviation of three [individual runs](../results/rank_study/by_seed.csv). The MERT baseline is deterministic and has a single score. Reported values average metrics across seeds. A deployed model uses seed 42, fixed in advance.
 
 The [paired comparisons](../results/rank_study/paired.csv) average differences across seeds for each work and bootstrap whole works 10,000 times. They show the difference from the matched frozen control, from rank 32, and between training pools. The between-pool calculation also splits Covers80 by title match. The 66 flagged SHS work IDs correspond to 62 Covers80 titles, leaving 18 without a match. These comparisons describe a simultaneous change in training material, calibration and number of optimizer updates. They cannot isolate a causal effect of title overlap. The intervals condition on the three seeds and the fixed gallery. Only the SHS selection is the primary model. Other comparisons are exploratory.
 
@@ -96,26 +96,12 @@ Every run starts with the same identity matrix and uses the existing Dense loss 
 
 Each epoch records training loss, mean minibatch gradient norm, change from the previous matrix relative to its norm, distance from the identity relative to its norm, and validation loss, R@1, R@10 and MRR. The two weight measures use Frobenius norms. Training and validation use the hardest five negatives out of 23 and 49 respectively. Compare loss trends within each split. Validation uses the same 300 queries and fixed gallery draws as the rank study. Only the ten query works are held out. Some distractors belong to the training pool.
 
-We use two fixed checkpoints for the transfer comparison. Epoch 7 follows the earlier SHS decision for Dense and epoch 30 measures the effect of prolonged training. Each checkpoint searches the same 1,600 Covers80 queries with method C. The 40-work run differs from the 50-work refit in the rank study in training set, calibration and sampling. Earlier experiments influenced the pipeline, so Covers80 remains a transfer check on a familiar collection.
+We use two fixed checkpoints for the transfer comparison. Epoch 7 follows the earlier SHS decision for Dense and epoch 30 measures the effect of prolonged training. Each checkpoint uses the same 1,600 Covers80 queries and equal weighting across overlapping windows. The 40-work run differs from the 50-work refit in the rank study in training set, calibration and sampling. Earlier experiments influenced the pipeline, so Covers80 remains a transfer check on a familiar collection.
 
 We evaluate the change from 24 to 40 works at fixed update counts, plus smaller increments and the change from epoch 7 to 30. For each query work we average the paired differences over its excerpts and the three seeds. Paired 95% percentile intervals resample works with replacement 10,000 times, retaining the original gallery and training runs. SHS has only ten validation works and Covers80 has 80. Neither interval estimates uncertainty over new training sets. Comparisons beyond the main 24-to-40 contrast at epoch 7 are exploratory.
 
 ## CoverHunter comparison
 
-We use the [published implementation and pretrained generator](https://github.com/Liu-Feng-deeplearning/CoverHunter/tree/8ab82d040f779195ff652afbc624aa3fce2ea6b0#evaluation) at revision `8ab82d04` and checkpoint `g_00000040`. The authors report SHS100K training with Covers80 excluded. We did not independently reconstruct their training set. All CoverHunter weights stay frozen.
+The [archived metrics](../results/coverhunter/metrics.csv) and [per-query rankings](../results/coverhunter/rankings.csv.gz) record the comparison on Covers80. The best five-second result put the correct performance first in 361 of 1,600 searches. The 160 full-recording queries form a separate evaluation. The [final report](../FINAL_REPORT.md#52-results-for-five-second-queries) compares the five-second result with the MERT baseline and the proposed method.
 
-For each [query timestamp](../assets/queries.csv), the input is the same 80,000 mono samples at 16 kHz used before MERT resampling. Each crop is independently peak-normalized and transformed by the published PyCqt code at a 40 ms hop. The index builder also transforms each complete reference. The model uses 96 frequency bins, averages consecutive non-overlapping triples of frames and outputs one 128-dimensional vector per block. We normalize each vector to unit length and rank recordings by the maximum cosine over query and reference block pairs.
-
-The published configuration uses 135-second blocks with a 135-second hop. It always retains the first block, pads short inputs at −100 dB and retains subsequent blocks only when their end falls strictly before the recording ends. That yields 225 reference blocks covering 75.74% of the combined duration. The local variants use every 125-frame reference window on a 25-frame hop plus the last valid window, giving 39,482 windows. Each window uses the full recording's CQT with the window maximum shifted to 0 dB. Only the gallery can use surrounding waveform context.
-
-| Mode | Query input | Reference input |
-|---|---|---|
-| `padded` | 125 frames plus 3,250 padding frames | Published blocks |
-| `repeat` | Repeat 125 frames 27 times | Published blocks |
-| `direct` | 125 frames, leaving 41 complete triples | Published blocks |
-| `local` | Same as direct | Five-second windows with 41 complete triples |
-| `local-repeat` | Same as repeat | Each five-second window repeated 27 times |
-
-The last four modes are our exploratory adaptations. Repetition happens before averaging triples. All five modes use identical galleries, target labels, ties and metrics. The extra `whole` check uses the published block rule for both sides and one query per recording. We exclude it from the five-second comparison. We evaluate recording retrieval only. A winning block does not establish a correct time alignment.
-
-The benchmark checks each timestamp against the manifest and cached MERT inputs. It checks reference starts against the upstream cutter and compares the score matrices and first choices for every search using the published reference blocks against the upstream scorer. It also checks the target rank and winner of each replayed MERT run against the [rank study](../results/rank_study/rankings.csv.gz). The [paired intervals](../results/coverhunter/paired.csv) subtract CoverHunter from the mean of the three title-filtered Dense runs, average the 20 queries within each work and resample 80 works with replacement 10,000 times. These intervals condition on the training runs and galleries. They are descriptive for the best of several configurations selected on Covers80.
+The [paired intervals](../results/coverhunter/paired.csv) and [comparison figure](../results/coverhunter/comparison.png) refer to the earlier experiments described above. For each work, we averaged the differences over 20 excerpts and three training runs, then resampled the 80 works with replacement 10,000 times. These intervals describe the selected settings on this collection.

@@ -15,7 +15,7 @@
 <line x1="232.00" y1="221.00" x2="236.97" y2="212.32" stroke="#496279" stroke-width="2.6"/>
 <rect x="9.00" y="226.00" width="446.00" height="83.00" rx="13" fill="#E3F5F0"/>
 <text x="232.00" y="258.00" font-size="23" text-anchor="middle" font-weight="700" fill="#007F75">合并重叠窗口</text>
-<text x="232.00" y="287.00" font-size="19" text-anchor="middle" font-weight="400" fill="#173751">对齐求均值，经过 Dense 后压成 INT4</text>
+<text x="232.00" y="287.00" font-size="19" text-anchor="middle" font-weight="400" fill="#173751">同一时刻取均值，线性变换后量化为 INT4</text>
 <line x1="232.00" y1="309.00" x2="232.00" y2="333.00" stroke="#496279" stroke-width="2.6"/>
 <line x1="232.00" y1="333.00" x2="470.00" y2="333.00" stroke="#496279" stroke-width="2.6"/>
 <rect x="485.00" y="4.00" width="446.00" height="83.00" rx="13" fill="#EAF0FC"/>
@@ -32,7 +32,7 @@
 <line x1="708.00" y1="221.00" x2="712.97" y2="212.32" stroke="#496279" stroke-width="2.6"/>
 <rect x="485.00" y="226.00" width="446.00" height="83.00" rx="13" fill="#EAF0FC"/>
 <text x="708.00" y="258.00" font-size="23" text-anchor="middle" font-weight="700" fill="#556FAD">保留 75 帧的时间顺序</text>
-<text x="708.00" y="287.00" font-size="19" text-anchor="middle" font-weight="400" fill="#173751">经过 Dense 和归一化后压成 INT4</text>
+<text x="708.00" y="287.00" font-size="19" text-anchor="middle" font-weight="400" fill="#173751">线性变换后归一化，再量化为 INT4</text>
 <line x1="708.00" y1="309.00" x2="708.00" y2="333.00" stroke="#496279" stroke-width="2.6"/>
 <line x1="708.00" y1="333.00" x2="470.00" y2="333.00" stroke="#496279" stroke-width="2.6"/>
 <line x1="470.00" y1="333.00" x2="470.00" y2="355.00" stroke="#496279" stroke-width="2.6"/>

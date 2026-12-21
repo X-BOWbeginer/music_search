@@ -3,7 +3,7 @@
 <rect x="0.00" y="0.00" width="1040.00" height="413.00" rx="0" fill="#FFFFFF"/>
 <line x1="80.00" y1="19.00" x2="112.00" y2="19.00" stroke="#173751" stroke-width="3"/>
 <circle cx="96.00" cy="19.00" r="4.2" fill="#173751"/>
-<text x="120.00" y="25.00" font-size="18" text-anchor="start" font-weight="400" fill="#173751">冻结的 C-L9</text>
+<text x="120.00" y="25.00" font-size="18" text-anchor="start" font-weight="400" fill="#173751">MERT 基线</text>
 <line x1="280.00" y1="19.00" x2="312.00" y2="19.00" stroke="#007F75" stroke-width="3"/>
 <circle cx="296.00" cy="19.00" r="4.2" fill="#007F75"/>
 <text x="320.00" y="25.00" font-size="18" text-anchor="start" font-weight="400" fill="#173751">Residual  残差模型</text>

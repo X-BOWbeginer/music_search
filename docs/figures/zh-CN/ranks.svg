@@ -29,7 +29,7 @@
 <text x="58.00" y="115.80" font-size="17" text-anchor="end" font-weight="400" fill="#496279">52%</text>
 <line x1="68.00" y1="87.00" x2="486.00" y2="87.00" stroke="#DAE5ED" stroke-width="1.5"/>
 <text x="58.00" y="92.00" font-size="17" text-anchor="end" font-weight="400" fill="#496279">54%</text>
-<text x="68.00" y="350.00" font-size="15" text-anchor="middle" font-weight="400" fill="#496279">C-L9</text>
+<text x="68.00" y="350.00" font-size="15" text-anchor="middle" font-weight="400" fill="#496279">基线</text>
 <text x="109.80" y="350.00" font-size="15" text-anchor="middle" font-weight="400" fill="#496279">0</text>
 <text x="151.60" y="350.00" font-size="15" text-anchor="middle" font-weight="400" fill="#496279">4</text>
 <text x="193.40" y="350.00" font-size="15" text-anchor="middle" font-weight="400" fill="#496279">8</text>
@@ -157,7 +157,7 @@
 <text x="587.00" y="121.75" font-size="17" text-anchor="end" font-weight="400" fill="#496279">72%</text>
 <line x1="597.00" y1="87.00" x2="1015.00" y2="87.00" stroke="#DAE5ED" stroke-width="1.5"/>
 <text x="587.00" y="92.00" font-size="17" text-anchor="end" font-weight="400" fill="#496279">74%</text>
-<text x="597.00" y="350.00" font-size="15" text-anchor="middle" font-weight="400" fill="#496279">C-L9</text>
+<text x="597.00" y="350.00" font-size="15" text-anchor="middle" font-weight="400" fill="#496279">基线</text>
 <text x="638.80" y="350.00" font-size="15" text-anchor="middle" font-weight="400" fill="#496279">0</text>
 <text x="680.60" y="350.00" font-size="15" text-anchor="middle" font-weight="400" fill="#496279">4</text>
 <text x="722.40" y="350.00" font-size="15" text-anchor="middle" font-weight="400" fill="#496279">8</text>

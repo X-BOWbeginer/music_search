@@ -22,8 +22,8 @@ rectangle "<color:#3F55A2><b>ONLINE    /    Listener</b></color>\nOne 5 s audio 
 rectangle "<b>MERT layer 9</b>\n75 frames per window\nZ-score and L2 normalization" as EncodeTrack
 rectangle "<b>MERT layer 9</b>\n75 frames for the query\nZ-score and L2 normalization" as EncodeQuery
 
-rectangle "<b>Combine overlapping windows</b>\nAverage at each timestamp and normalize\nApply Dense, normalize and pack as INT4" as Store #E4F5F1;line:31958B
-rectangle "<b>Keep all 75 frames in order</b>\nApply Dense, normalize and pack as INT4" as Sequence #EEF1FF;line:7587CB
+rectangle "<b>Combine overlapping windows</b>\nAverage at each timestamp and normalize\nApply the linear transform, normalize\nand quantize to INT4" as Store #E4F5F1;line:31958B
+rectangle "<b>Keep all 75 frames in order</b>\nApply the linear transform, normalize\nand quantize to INT4" as Sequence #EEF1FF;line:7587CB
 
 rectangle "<b>Subsequence DTW</b>\nUnpack, score the frames and align each recording" as Align #173751;line:173751;text:FFFFFF
 rectangle "<b>Ranked songs and playback intervals</b>\nEach alignment gives a score, a start time and an end time" as Results #FFF2E3;line:CD8040
