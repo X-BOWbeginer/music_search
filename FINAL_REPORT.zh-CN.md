@@ -2,7 +2,7 @@
 
 **最终报告** · Yiqi Chen (yc7781) · Music Search
 
-[English](FINAL_REPORT.md) · **简体中文** · [系统架构与实现](#4-系统架构与实现)
+[English](FINAL_REPORT.md) · **简体中文** · [系统架构](#4-系统架构)
 
 ## 摘要
 
@@ -112,133 +112,25 @@ MERT 每秒输出 75 个特征向量。如果按原始精度（FP32）全部保�
 
 最后，我们用**全连接线性变换（Dense linear transformation）**组合这些特征。训练时，模型根据作品标签学习组合权重，让同一首歌的不同版本在检索结果中排得更靠前。
 
-## 4. 系统架构与实现
+## 4. 系统架构
 
-### 4.1 浏览器、本地服务与检索引擎
+### 4.1 从选段到试听
 
-听众可以在同一页上完成两件事。**搜索**回答一段旋律出现在现有曲库的什么位置，只需要五秒音频和一份已加载的候选库。**添加歌曲**会改变今后能搜到哪些录音，需要保存完整文件、生成向量，并保证一次搜索从头到尾看到同一份曲库。
+听众可以先把记得的旋律哼完，哪一句没唱好，也可以在同一次录音里再试一遍。录完后，听众从波形上挑出最有把握的五秒。已有的音频文件也可以这样选段。浏览器只把选中的五秒发给本地检索服务，随后在同一页列出最多十条结果。
 
-![浏览器通过 HTTP 服务和 Library 发起检索，命令行直接调用 SearchEngine。Storage 和 Database 管理持久化数据，Encoder 和 SearchGpu 负责推理。](docs/figures/architecture.png)
+每条结果都带有一个试听区间。以 Covers80 的一次测试为例，我们用 En Vogue 版《Yesterday》中的一段录音（19.1–24.1 秒）作为查询。排在首位的是披头士乐队的版本，系统建议试听的片段在 72.0–76.3 秒。点开这样的结果，播放器会从第 72 秒开始，听众可以直接核对两段唱的是不是同一句。
 
-*图 5. 运行时的主要依赖。箭头从调用方指向它使用的组件。网页和命令行共用评分代码，命令行直接打开参数指定的数据库。*
+![浏览器提交五秒片段，本地服务在 GPU 上检索并返回排名与试听区间。服务启动时加载曲库特征，试听时读取原始录音。](docs/figures/zh-CN/architecture.png)
 
-[apps/server.cc](apps/server.cc) 先创建一个 Library，再调用 Serve。一个 C++ 进程就能提供编译好的网页、运行模型，并通过嵌入式 DuckDB 访问数据。连接到该服务的所有浏览器标签页共享一份工作曲库。即使某条录音缺少可播放的文件，只要向量仍在，系统就能把它排进搜索结果。
+*图 5. 搜索时，服务用预先提取的特征比较各版录音。听众点开一条结果后，服务才读取对应的音频文件。*
 
-系统检索的基本单位是**一条录音**。同一首作品可以有多种演绎，每个版本的速度和段落位置都可能不同。把各版本分开存储，才能把一个匹配区间准确地指向某个文件。训练和评测则通过作品标签来确定版本之间的关系。
+### 4.2 曲库的存储与更新
 
-### 4.2 从程序入口到各模块
+同一首歌的现场版可能比录音室版多一段前奏，也可能少唱一段主歌。为了让试听位置对应到具体的演绎，我们按录音建立索引。每当用户添加一条录音，系统就用 MERT 提取它的特征，按时间顺序存入 DuckDB，同时保留原始音频供试听。
 
-[应用程序](apps) 负责解析参数、选择输入，再调用 [modules](modules/CMakeLists.txt) 下的实现。每个模块将接口、实现、构建目标和测试放在一起。离线准备数据的工具与网页服务分开构建。
+初始曲库中 160 条录音的特征合计约占 312 MiB 显存。这个规模允许我们在服务启动时一次加载全部特征。此后每次搜索只需编码新的五秒片段，就可以在 GPU 上逐曲比较。这样省去了反复读取和编码整首歌的开销，但每增加一条录音，搜索时就要多做一次比对。
 
-| 入口 | 主要调用 | 职责 |
-| --- | --- | --- |
-| music_search_server | Serve | 提供网页和可编辑曲库 |
-| music_search build | BuildIndex | 建立或更新初始数据库 |
-| music_search search | SearchEngine::Search | 搜索本地文件中的片段 |
-| music_search benchmark | BenchmarkCovers80 | 评测两个固定候选库 |
-| music_search_encode | EncodeCovers80 | 缓存曲库窗口和查询特征 |
-| music_search_prepare | [DecodeM4a](modules/training/decode.cc) | 解码 SHS100K-A2A 录音，提取五秒片段特征 |
-| music_search_pack | [PackTraining](modules/training/pack.cu) | 计算标准化参数，压缩训练输入 |
-| music_search_train | Refit | 从单位矩阵开始学习全连接线性变换 |
-
-**界面与请求。** [main.tsx](web/src/main.tsx) 管理音频、待完成的请求和搜索结果。[Query.tsx](web/src/Query.tsx) 负责录音和裁切，[Results.tsx](web/src/Results.tsx) 控制片段与整曲播放，[Library.tsx](web/src/Library.tsx) 管理曲库和导入进度。[server.cc](modules/server/server.cc) 将 HTTP 请求转换为 C++ 调用，用 JSON 返回结果，通过 spdlog 记录异常。
-
-**状态与存储。** [Library](modules/library/library.h) 协调读写。[Storage](modules/library/storage.cc) 管理路径、文件复制与清理。[Database](modules/database/database.cc) 封装 DuckDB 的 C 接口。[index.cc](modules/retrieval/index.cc) 根据表数据重建每条录音的时间轴。分开这些职责后，命令行可以读取固定曲库，无需创建工作副本。
-
-**评分。** [SearchEngine](modules/retrieval/search.cc) 持有一个 Encoder 和一份可替换的 Gallery。[audio 模块](modules/audio/encoder.cc) 管理 ONNX 推理会话，[CUDA 模块](modules/cuda/gpu.cu) 管理显存缓冲区和 cuBLAS 句柄。[common](modules/common/constants.h) 统一定义采样率与张量维度，[Metric](modules/common/metric.h) 保存逐维均值、标准差和全连接权重。
-
-**实验。** [io](modules/io/npz.cc) 读取特征与权重文件，[training](modules/training/trainer.cu) 学习变换矩阵，[evaluation](modules/evaluation/benchmark.cc) 评估排名。它们与服务共用对齐代码。部署时有已建好的数据库和模型即可，无需读取训练语料或评测查询缓存。
-
-**构建。** [Dockerfile](Dockerfile) 分开构建 Node 前端、CUDA 开发工具和运行镜像。[Make](Makefile) 在开发容器里调用 CMake 和 Ninja。开发预设针对本机 GPU 编译，发布镜像包含多个 GPU 架构的代码。宿主机仍需提供 NVIDIA 驱动，并允许容器访问 GPU。
-
-### 4.3 一次五秒查询的完整路径
-
-听众可以录音或打开已有的音频，再从波形上选取连续五秒。选区和滑块共用一个起点。[sliceWav](web/src/audio.ts) 将起点换算成采样点，截取五秒单声道音频并生成 WAV 文件。
-
-![浏览器发出 WAV 请求，服务解码，Library 在推理期间锁定引擎。用户试听时再单独请求对应录音。](docs/figures/query-flow.png)
-
-*图 6. 一次查询与随后的试听请求。绿色竖条表示访问共享检索引擎的时间段。试听只需要根据命中的录音 ID 读取文件，无需重新推理。*
-
-浏览器把片段发往 `POST /api/search`。[ReadQueryWav](modules/audio/query.cc) 用 libsndfile 在内存中解码并检查格式。服务最多返回十条结果，每条都包含录音信息、得分、匹配区间和试听地址。点击结果后，浏览器单独请求音频并跳到推荐起点。查询片段不会加入曲库。
-
-### 4.4 从采样点到排名与时间区间
-
-**编码。** [Encoder::Query](modules/audio/encoder.cc) 通过 [soxr](modules/audio/audio.cc) 将五秒音频重采样到 24 kHz。为了匹配导出的 ONNX 模型，程序在 120,000 个采样点后补 80 个零，得到形状为 `[1, 75, 1024]` 的输出。
-
-**合并。** 对一条 12 秒的录音，Encoder::Views 从第 0 秒到第 11 秒依次取出 12 个窗口，末尾不足五秒的部分补零。SearchGpu::Fuse 将 900 个帧向量按时间合并，丢弃超出录音长度的帧，最终保留 180 个时间位置。
-
-**特征变换。** Normalize 对每帧做标准化和单位长度归一化。Merge 将曲库中同一时刻的向量相加后再归一化，结果与先求均值再归一化相同。查询帧和合并后的曲库帧共用一个 1,024 × 1,024 的权重矩阵，变换后再归一化。
-
-**量化。** [Pack](modules/cuda/quantize.cuh) 把 1,024 维分成 16 组，每组 64 维。用组内最大绝对值除以 7，得到一个 FP16 缩放系数。将每个数值按这个系数换算为 −7 到 7 之间的整数，每两个整数占一个字节。这样一帧的数值占 512 字节，缩放系数占 32 字节。曲库和查询都按同样的规则量化，解量化后再恢复单位长度。
-
-**在每条录音内部对齐。** [SearchGpu::Search](modules/cuda/gpu.cu) 将 INT4 曲库完整保留在显存中，复用 32 MiB 的缓冲区解量化。cuBLAS 用 FP16 做乘法、FP32 做累加。对一个查询和曲库的 F 帧，得到 75 行、F 列的点积矩阵。[Align 内核](modules/cuda/alignment.cu) 在每条录音内部单独对齐，用双精度累积路径代价。
-
-**选择终点并排序。** 对每个终点，递推保留累计代价最低的路径，再用 1 减去路径的平均代价得到分数。取分数最高的终点，同分取较早的终点。RankMatches 按分数降序排列录音，同分时保持候选库顺序。对 N 条录音，在线搜索仅选出前 K 名，排序开销为 O(N log K)。评测保留完整排序以确定目标名次。[SearchEngine::Search](modules/retrieval/search.cc) 仅在组装结果时把帧号换成秒。
-
-```cpp
-auto order = RankMatches(matches.data(), matches.size(), top);
-std::vector<Hit> hits;
-hits.reserve(order.size());
-for (size_t i : order) {
-  const auto& match = matches[i];
-  hits.push_back({gallery_.tracks[i], match.score, match.begin / kFps, match.end / kFps});
-}
-return hits;
-```
-
-**示例。** 匹配从第 `666` 帧开始，在第 `735` 帧之前结束。按每秒 15 帧换算，试听区间为 44.4 至 49.0 秒。由于 DTW 允许两种演绎的速度不同，五秒查询可以匹配到一段 4.6 秒的乐句。
-
-### 4.5 数据库如何变成可检索的候选库
-
-[建库命令](apps/search.cc)读取预先缓存的 Covers80 特征。`BuildIndex` 根据文件哈希判断输入是否有变化，复用未变化的向量序列。设置表记录建库使用的特征处理流程、编码器和检索权重。
-
-![工作库的逻辑关系。一首作品下可以有多个录音，每条录音对应按时间排列的帧向量。settings 说明整库配置。](docs/figures/schema.png)
-
-*图 7. 工作库的 DuckDB 表关系。初始库从 works 取曲名，工作副本增加了每条录音自己的标题和 seed_files 计数。应用在加载候选库时检查这些关联。*
-
-**按录音写入。** Database::WriteFrames 将一条录音的所有帧按时间顺序写入一个 DuckDB BLOB，以录音 ID 为主键。目录保存路径、曲名、演唱者和帧数，音频文件单独存放。
-
-**恢复时间顺序。** LoadIndex 对各录音帧数做前缀和，得到边界数组。假设两条录音分别有 120 帧和 180 帧，边界就是 [0, 120, 300]。无论数据库先返回哪一行，第二条录音都从第 120 行开始。程序核对录音 ID、字节数、缩放系数和编码值，再将向量传到显存。
-
-**常驻显存。** Index 临时持有主机内存中的数组。Gallery 的构造函数把向量传给 SearchGpu，在主机内存中保留目录。后续查询直接复用这批向量。加载和更新时才需要访问数据库，逐次检索无需再用 SQL 遍历向量表。
-
-### 4.6 如何让一次曲库更新生效
-
-发布包包含两个模型文件、预先建好的索引 `data/covers80/music.duckdb` 和 `data/covers80/audio/` 下的 160 条 MP3 录音。首次启动时，服务把数据库和音频复制到 `local/library/`。此后启动会重新打开工作副本，恢复已提交的修改。文件锁可以防止两个服务进程同时管理同一目录。网页新增的录音和编辑记录只保存在工作副本中，不进入发布包。
-
-![导入任务在事务内添加有效录音，先构建候选库再提交并切换。准备失败时回滚事务。](docs/figures/library-update.png)
-
-*图 8. 至少含一条新录音的导入过程。如果整批文件都已存在或未通过校验，程序跳过重建。文件清理由最后实际生效的目录决定。*
-
-**为什么要先准备再提交？** 磁盘可能放得下新录音，显存却放不下第二份候选库。[Library::Commit](modules/library/library.cc) 先读取当前事务内的数据，准备好替换用的候选库，再同时取得两把锁进行切换。如果准备失败，断开连接会回滚事务，原有曲库仍可搜索。提交成功后，Replace 将准备好的候选库移交给引擎。
-
-```cpp
-Gallery gallery(LoadIndex(db, encoder_hash_));
-SetRoot(gallery, storage_.Audio());
-std::scoped_lock lock(gpu_, catalog_);
-db.Query("COMMIT");
-engine_.Replace(std::move(gallery));
-```
-
-**文件的生命周期。** DuckDB 无法回滚文件系统操作。[Storage::Collect](modules/library/storage.cc) 保留目录引用的文件，只清理可识别的临时文件和不再被引用的受管音频。启动时也会执行清理，因此即使程序在移动音频后、提交记录前退出，遗留文件仍能在下次启动时处理。
-
-### 4.7 曲库管理与资源开销
-
-**浏览与导入。** 用户可以按曲名或演唱者查找录音。导入时，后台任务按文件内容去重，用 libsndfile 读取曲名和演唱者标签。网页定期查询任务进度。每条新录音先获得独立的作品 ID，避免仅凭曲名就认定两条录音互为翻唱。
-
-**编辑、删除与重置。** 修改曲名或演唱者只需同步更新数据库和内存目录。删除录音会同时移除对应的向量，并清理失去引用的音频文件。用户确认重置后，服务从初始库重新建立工作副本，丢弃此前的增删和编辑。
-
-**并发与开销。** 写锁让曲库变更依次执行。GPU 锁只覆盖一次搜索或一条录音的编码，搜索可以穿插在批量导入的歌曲之间。初始曲库包含 160 条录音，DuckDB 文件占用 314 MiB 磁盘空间，其中的 600,658 帧特征加载后占用约 311.6 MiB 显存。添加歌曲只需编码新录音，但更新时显存要同时容纳新旧两份候选库。每次搜索仍需扫描全部帧。
-
-### 4.8 训练与评测代码
-
-离线[解码模块](modules/training/decode.cc) 通过 [FFmpeg](https://ffmpeg.org/download.html) 从 SHS100K-A2A 的 Parquet 文件中直接读取 M4A 音频。程序根据训练帧估计各维的均值和标准差，完成标准化与归一化后把训练输入压成 INT4。[LoadWorks](modules/training/shs.cc) 按作品组织录音。[SampleEpoch](modules/training/sampling.cc) 为每首作品选取一个五秒查询和另一版录音作为正样本。
-
-[Refit](modules/training/trainer.cu) 从单位矩阵开始训练。每批包含 24 首作品，每次更新都把正确版本和得分最高的五个错误版本作比较。矩阵乘法使用混合精度，权重和 Adam 的状态保留 FP32。MERT 保持冻结。
-
-[EncodeCovers80](modules/evaluation/encode.cc) 在建库时缓存音频特征。[BenchmarkCovers80](modules/evaluation/benchmark.cc) 可以从原始 MP3 的固定位置取出五秒片段重新编码，也可以直接读取查询缓存。两种方式得到的[逐条排名、分数和试听区间](results/pool5_int4/rankings.csv)完全一致。
-
-**代码验证。** [数据库测试](modules/database/database_test.cc) 检查乱序与异常输入。[排序测试](modules/retrieval/retrieval_test.cc) 对照完整稳定排序核对前几名，包括临界位置同分的情况。[CUDA 测试](modules/cuda/cuda_test.cc) 把匹配区间放在计算块边界两侧。[曲库测试](modules/library/library_test.cc) 用临时曲库验证重启、删除和重置失败。[浏览器测试](web/tests) 覆盖选取片段到试听结果的流程。
+网页和检索服务打包在同一个 Docker 镜像里。首次启动时，服务把初始曲库复制到本地磁盘上。此后，听众添加或删除录音、修改曲名，都只会改变这份副本。重启服务后，修改依然保留，用户也可以随时重置曲库，恢复最初的 160 条录音。
 
 ## 5. 实验与评测
 
@@ -264,7 +156,7 @@ engine_.Replace(std::move(gallery));
 
 ![随着查看的候选录音从一条增加到十条，三种方法的命中率均逐步提高。](docs/figures/zh-CN/comparison.svg)
 
-*图 9. 本文方法的前两名命中率为 61.88%，高于 MERT 基线和 CoverHunter 各自的前十名命中率。*
+*图 6. 本文方法的前两名命中率为 61.88%，高于 MERT 基线和 CoverHunter 各自的前十名命中率。*
 
 ## 6. 结论与展望
 

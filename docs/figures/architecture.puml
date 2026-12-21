@@ -1,47 +1,38 @@
 @startuml
-skinparam shadowing false
+left to right direction
 skinparam backgroundColor white
-skinparam dpi 235
-skinparam DefaultFontName "DejaVu Sans"
-skinparam DefaultFontSize 15
-skinparam DefaultFontColor #153349
-skinparam ArrowColor #416480
-skinparam ArrowFontColor #24465C
+skinparam shadowing false
+skinparam dpi 190
+skinparam roundCorner 12
+skinparam defaultFontColor #17374C
+skinparam defaultFontSize 16
+skinparam ArrowFontColor #284C62
+skinparam ArrowColor #52788B
 skinparam ArrowFontSize 14
 skinparam ArrowThickness 1.4
-skinparam RoundCorner 10
-skinparam sequence {
-  LifeLineBorderColor #819BAA
-  ParticipantBorderColor #427993
-  ParticipantBackgroundColor #E9F1F7
-  GroupBorderColor #819BAA
-  GroupBackgroundColor #EFF4F7
-  GroupHeaderFontColor #17374C
-  ArrowFontSize 15
-}
-skinparam componentStyle rectangle
-skinparam component {
-  BackgroundColor #E9F1F7
-  BorderColor #6391A6
-}
-skinparam nodesep 40
-skinparam ranksep 29
-component "**Browser**\nReact + WaveSurfer" as ui #E6F5F1;line:358D84
-component "**Search CLI**\napps/search.cc" as cli
-component "**HTTP service**\nServe + Imports" as http #E6F5F1;line:358D84
-component "**Library**\nSnapshots and writes" as lib #E6F5F1;line:358D84
-component "**Storage**\nSeed and working files" as storage
-component "**SearchEngine**\nRanking and playback times" as engine #193D54;line:193D54;text:FFFFFF
-component "**Database**\nDuckDB tables" as db
-component "**Encoder**\nONNX Runtime" as enc
-component "**SearchGpu**\ncuBLAS + CUDA" as gpu
-ui -down-> http :  HTTP
-http -down-> lib :  C++ calls
-lib -down-> storage :  reset
-lib -down-> engine :  search / replace
-cli -down-> engine :  search
-storage -down-> db :  copy / check
-lib -down-> db :  transaction
-engine -down-> enc :  MERT layer 9
-engine -down-> gpu :  fuse / align
+skinparam nodesep 33
+skinparam ranksep 27
+skinparam padding 6
+
+!ifdef ZH
+skinparam defaultFontName "Microsoft YaHei"
+rectangle "**浏览器**\n选取片段与试听" as browser #E6F5F1;line:358D84
+rectangle "**本地服务**\n在 GPU 上检索" as service #193D54;line:193D54;text:FFFFFF
+database "**DuckDB**\n曲目与录音特征" as index #E9F1F7;line:6391A6
+folder "**音频文件**\n完整录音" as audio #E9F1F7;line:6391A6
+browser --> service : 五秒片段
+service --> browser : 排名与试听区间
+service <-- index : 启动时加载
+service <-- audio : 试听时读取
+!else
+skinparam defaultFontName "DejaVu Sans"
+rectangle "**Browser**\nClip selection\nand playback" as browser #E6F5F1;line:358D84
+rectangle "**Local service**\nGPU search" as service #193D54;line:193D54;text:FFFFFF
+database "**DuckDB**\nTrack details\nand features" as index #E9F1F7;line:6391A6
+folder "**Audio files**\nFull recordings" as audio #E9F1F7;line:6391A6
+browser --> service : Five-second clip
+service --> browser : Ranked tracks\nand time ranges
+service <-- index : At startup
+service <-- audio : On playback
+!endif
 @enduml
