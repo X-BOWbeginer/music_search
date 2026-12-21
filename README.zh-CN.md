@@ -59,7 +59,7 @@ data/
 
 完成[首次使用](#首次使用)中的环境配置后，可以通过 `make test` 编译项目并运行测试。
 
-首次构建需要联网。CMake 通过 [FetchContent](cmake/Dependencies.cmake) 按 Git 版本标签获取 CLI11、rapidcsv、GoogleTest 和 [spdlog、cpp-httplib、nlohmann/json](cmake/Server.cmake) 的源码。[DuckDB 1.4.4](cmake/Server.cmake) 和 [ONNX Runtime GPU 1.22.0](cmake/OnnxRuntime.cmake) 使用各自发布页提供的 Linux 预编译库。测试套件会使用 GPU。依赖编码器或示例曲库的测试会在相应文件就绪时运行。
+首次构建需要联网。Docker、CMake 和 npm 会自动安装[第三方依赖](#第三方依赖)。测试套件使用 GPU，依赖编码器或示例曲库的测试会在相应文件就绪时运行。
 
 ### 常用命令
 
@@ -193,6 +193,43 @@ make benchmark ARGS='--database local/research/covers80/refit.duckdb --output bu
 ```
 
 只有离线导入工具使用 [FFmpeg](cmake/ShsAudio.cmake)，由 CMake 按 Git 标签 `n8.1.4` 获取源码。`make pack` 重新估计各维均值和标准差，将训练输入压缩到 `local/research/shs/int4/`。可选参数 `--discard-intermediate` 会逐个验证 INT4 文件，再移除对应的临时 FP16 特征，保留源音频。新训练不会覆盖现有权重。网页继续使用 `data/models/pool5_int4.npz`。
+
+## 第三方依赖
+
+### C++ 与 CUDA
+
+[Dockerfile](Dockerfile) 提供 GPU 运行环境和 Ubuntu 24.04 系统库。下表中未标版本的系统库使用镜像构建时安装的版本。[CMake](cmake/Dependencies.cmake) 按 Git 版本标签获取源码，[DuckDB](cmake/Server.cmake) 和 [ONNX Runtime GPU](cmake/OnnxRuntime.cmake) 默认使用 Linux 预编译库。
+
+| 库与版本 | 项目中的用途 |
+|---|---|
+| ONNX Runtime GPU 1.22.0 | 通过 CUDA 后端运行 MERT 编码器。 |
+| CUDA Runtime、cuBLAS（CUDA 12.8.1） | 管理显存，执行训练和帧间相似度计算所需的矩阵乘法。[子序列 DTW](modules/cuda/alignment.cu) 由项目自行编写的 CUDA 内核实现。 |
+| cuDNN 9.7.1.26 | 为 ONNX Runtime 的 GPU 推理提供神经网络算子。 |
+| libsndfile | 解码音频文件，读取文件中已有的曲名和艺人标签。 |
+| libsoxr | 将音频重采样到 MERT 使用的 24 kHz。 |
+| DuckDB 1.4.4 | 存储录音元数据和帧向量，离线导入时还用于读取 Parquet 文件。 |
+| libarchive | 读写 NPZ 权重和特征文件的 ZIP 容器。 |
+| zlib (`zlib1g`) | 为部署镜像中的运行库提供压缩支持。 |
+| rapidcsv 8.84 | 读取 Covers80 曲目清单、查询起点和 SHS 训练清单。 |
+| CLI11 2.5.0、spdlog 1.17.0 | 分别负责命令行参数解析和运行日志。 |
+| cpp-httplib 0.28.0、nlohmann/json 3.12.0 | 分别负责静态网页与 HTTP 接口，以及 JSON 解析和序列化。 |
+| [FFmpeg n8.1.4](cmake/ShsAudio.cmake) | 仅 `make prepare` 使用 `libavformat`、`libavcodec`、`libswresample` 和 `libavutil` 解码并重采样 SHS 音频。网页服务无需 FFmpeg。 |
+| GoogleTest 1.17.0 | 启用 `BUILD_TESTING` 时用于 C++ 和 CUDA 单元测试。 |
+
+### 网页与浏览器测试
+
+前端使用 Node.js 22 构建。下表列出 [package.json](web/package.json) 中的全部直接依赖。包括间接依赖在内的完整版本清单见 [package-lock.json](web/package-lock.json)。
+
+| 库与版本 | 项目中的用途 |
+|---|---|
+| `react` 18.3.1、`react-dom` 18.3.1 | 渲染搜索界面和曲库管理组件。 |
+| `wavesurfer.js` 7.11.1、`@wavesurfer/react` 1.0.12 | 显示波形，通过 Record 和 Regions 插件录音并选取五秒片段。 |
+| `audiobuffer-to-wav` 1.0.0 | 将选中的音频编码为 WAV，供试听和检索使用。 |
+| `lucide-react` 0.468.0 | 提供界面图标。 |
+| `@fontsource-variable/dm-sans` 5.3.1、`@fontsource-variable/space-grotesk` 5.3.1 | 随网页打包两款本地字体。 |
+| `typescript` 5.9.3、`vite` 7.3.5 | 检查前端类型并构建静态网页资源。 |
+| `@types/react` 18.3.27、`@types/react-dom` 18.3.7、`@types/audiobuffer-to-wav` 1.0.4 | 开发时提供 TypeScript 类型声明。 |
+| `@playwright/test` 1.56.1 | 通过 `make e2e` 运行浏览器端到端测试。 |
 
 ## 源码导览
 

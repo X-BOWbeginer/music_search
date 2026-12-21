@@ -61,7 +61,7 @@ The [development image](Dockerfile) supplies Ubuntu 24.04, CUDA 12.8.1, cuDNN 9.
 
 After the [initial setup](#first-run), use `make test` to build the project and run the native tests.
 
-The first build needs internet access. CMake [FetchContent](cmake/Dependencies.cmake) checks out CLI11, rapidcsv, GoogleTest, [spdlog, cpp-httplib and nlohmann/json](cmake/Server.cmake) by Git release tag. It downloads prebuilt Linux libraries from the [DuckDB 1.4.4](cmake/Server.cmake) and [ONNX Runtime GPU 1.22.0](cmake/OnnxRuntime.cmake) releases. The test suite uses the GPU. Tests that need the encoder or sample library run when their inputs are present.
+The first build needs internet access. Docker, CMake and npm install the [third-party dependencies](#third-party-dependencies) automatically. The test suite uses the GPU. Tests that need the encoder or sample library run when their inputs are present.
 
 ### Daily commands
 
@@ -231,6 +231,43 @@ make benchmark ARGS='--database local/research/covers80/refit.duckdb --output bu
 - `make prepare` enables [FFmpeg](cmake/ShsAudio.cmake) only for the offline importer. CMake fetches the source at Git tag `n8.1.4`. The importer decodes M4A from Parquet and saves temporary FP16 frames under `local/research/shs/pool5/`.
 - `make pack` fits per-coordinate statistics on the full SHS subset and writes normalized INT4 inputs under `local/research/shs/int4/`. The optional flag removes each intermediate only after verifying its packed copy. The source audio stays intact.
 - `make train` starts Dense from the identity matrix. It refuses to overwrite an existing checkpoint. The web server continues to use the weights in `data/models/pool5_int4.npz`.
+
+## Third-party dependencies
+
+### C++ and CUDA
+
+The [Dockerfile](Dockerfile) supplies the GPU runtime and Ubuntu 24.04 libraries. System libraries without a listed version use the package version available when the image is built. [CMake](cmake/Dependencies.cmake) fetches source dependencies by Git release tag and uses prebuilt Linux libraries for [DuckDB](cmake/Server.cmake) and [ONNX Runtime GPU](cmake/OnnxRuntime.cmake) by default.
+
+| Library and version | Use in this project |
+|---|---|
+| ONNX Runtime GPU 1.22.0 | Runs the MERT encoder with the CUDA execution provider. |
+| CUDA Runtime, cuBLAS (CUDA 12.8.1) | Manage GPU memory and multiply matrices for training and frame similarity. The project implements [subsequence DTW](modules/cuda/alignment.cu) in CUDA. |
+| cuDNN 9.7.1.26 | Provides neural network operations for ONNX Runtime on the GPU. |
+| libsndfile | Decodes audio files and reads title and artist tags when present. |
+| libsoxr | Resamples audio to 24 kHz for MERT. |
+| DuckDB 1.4.4 | Stores recording metadata and frame vectors. The offline importer also uses it to read Parquet files. |
+| libarchive | Reads and writes the ZIP containers used by NPZ weights and feature files. |
+| zlib (`zlib1g`) | Provides compression support in the deployment image. |
+| rapidcsv 8.84 | Parses the Covers80 catalog, query offsets and SHS training manifest. |
+| CLI11 2.5.0, spdlog 1.17.0 | Parse command-line options and log application events, respectively. |
+| cpp-httplib 0.28.0, nlohmann/json 3.12.0 | Serve the web app and HTTP API, and parse and serialize JSON. |
+| [FFmpeg n8.1.4](cmake/ShsAudio.cmake) | Only `make prepare` uses `libavformat`, `libavcodec`, `libswresample` and `libavutil` to decode and resample SHS audio. The server runs without FFmpeg. |
+| GoogleTest 1.17.0 | Runs the C++ and CUDA unit tests when `BUILD_TESTING` is enabled. |
+
+### Web client and browser tests
+
+The frontend builds with Node.js 22. This table lists the direct dependencies in [package.json](web/package.json). The [lockfile](web/package-lock.json) also records the versions of transitive dependencies.
+
+| Library and version | Use in this project |
+|---|---|
+| `react` 18.3.1, `react-dom` 18.3.1 | Render the search interface and library controls. |
+| `wavesurfer.js` 7.11.1, `@wavesurfer/react` 1.0.12 | Display waveforms, record audio and select five seconds with the Record and Regions plugins. |
+| `audiobuffer-to-wav` 1.0.0 | Encodes the selected audio as WAV for preview and search. |
+| `lucide-react` 0.468.0 | Provides interface icons. |
+| `@fontsource-variable/dm-sans` 5.3.1, `@fontsource-variable/space-grotesk` 5.3.1 | Bundle the two interface fonts locally. |
+| `typescript` 5.9.3, `vite` 7.3.5 | Type-check the client and build static web assets. |
+| `@types/react` 18.3.27, `@types/react-dom` 18.3.7, `@types/audiobuffer-to-wav` 1.0.4 | Supply TypeScript declarations during development. |
+| `@playwright/test` 1.56.1 | Runs the browser tests with `make e2e`. |
 
 ## Source map
 
