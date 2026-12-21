@@ -30,13 +30,11 @@ make download
 make serve
 ```
 
-If Google Drive asks for confirmation or limits automated downloads, save the ZIP from the link above as `build/data.zip` and rerun `make download`. The command reuses the local file without contacting Drive.
-
 Open [localhost:8080](http://localhost:8080). Select **Library → Use as query** on a recording, choose five seconds and click **Search library**. Stop the server with Ctrl+C. For later sessions, run `make serve`.
 
 ### Data layout
 
-`make download` checks the archive against the [catalog](assets/covers80.csv) and installs the following tree. It refuses to overwrite an existing `data/`. If you already extracted the archive into the project root, go directly to `make serve`.
+Each `make download` replaces `build/data.zip` with a fresh download and overwrites matching files under `data/`.
 
 ```text
 data/
@@ -50,7 +48,7 @@ data/
 
 Every new installation starts with the same 160 recordings. The first launch copies the database and MP3s into `local/library/`. Edits, uploads and deletions persist there. **Reset Library** discards those changes and restores the original 160 recordings.
 
-For distribution, `make package` writes `build/data.zip` using an explicit list of 163 files. It excludes the working library, SHS training files, feature caches and logs. To fetch a ZIP from a direct URL, use `make download DATA_URL='…'` in a fresh checkout.
+For distribution, `make package` writes `build/data.zip` using an explicit list of 163 files. It excludes the working library, SHS training files, feature caches and logs.
 
 ## 1. Develop in Docker
 
@@ -76,7 +74,7 @@ The first build needs internet access. CMake [FetchContent](cmake/Dependencies.c
 | `make run CMD='music_search --help'` | Run a command in the development environment. |
 | `make image` | Refresh the development image from the host after a toolchain change. |
 | `make web` | Build the static browser client in Docker without using a GPU. |
-| `make download` | Install the cached `build/data.zip` or fetch it from Google Drive. |
+| `make download` | Download a fresh copy from Google Drive and overwrite the bundled files. |
 | `make package` | Package the two models, Covers80 index and 160 MP3s in `build/data.zip`. |
 | `make serve` | Open the persistent library and start the web app. |
 | `make e2e` | Run Playwright against the running service. |
@@ -90,7 +88,6 @@ The [dev preset](CMakePresets.json) uses the visible GPU, debug symbols and a se
 
 | Message | What to check |
 |---|---|
-| `Refusing to overwrite an existing data directory` | Check the layout above. Skip installation if the bundle is already complete. |
 | `Missing Covers80 audio` | Restore the indicated MP3 from the same archive before initialization or reset. |
 | `A complete, closed seed database is required` | Check `data/covers80/music.duckdb` and close any processes writing to it. |
 | `Model mismatch` | Use the ONNX file and Dense weights from the same bundle as the database. |

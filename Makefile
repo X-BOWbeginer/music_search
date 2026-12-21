@@ -56,7 +56,7 @@ run:
 
 else
 package download:
-	@docker run --rm --user "$$(id -u):$$(id -g)" -e DATA_URL -v "$$PWD:/workspace" \
+	@docker run --rm --user "$$(id -u):$$(id -g)" -v "$$PWD:/workspace" \
 	  --entrypoint cmake music_search:dev -DACTION=$@ -P cmake/Data.cmake
 
 $(DEV_TARGETS):

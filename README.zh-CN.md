@@ -28,13 +28,11 @@ make download
 make serve
 ```
 
-如果 Google Drive 提示需要确认或限制自动下载，请通过上面的链接手动下载，将文件保存为 `build/data.zip`，再运行 `make download`。命令会直接使用本地文件，无需重新下载。
-
 打开 [localhost:8080](http://localhost:8080)，在 **Library** 中任选一条录音，点击 **Use as query**，截取五秒后点击 **Search library**。按 Ctrl+C 停服。下次只需运行 `make serve`。
 
 ### 数据目录
 
-`make download` 会按[录音清单](assets/covers80.csv)检查压缩包，解压得到以下目录。命令不会覆盖已有的 `data/`。如果已在项目根目录手动解压，直接运行 `make serve` 即可。
+每次运行 `make download` 都会重新下载并覆盖 `build/data.zip`，解压时覆盖 `data/` 下的同名文件。
 
 ```text
 data/
@@ -48,7 +46,7 @@ data/
 
 每个新安装的曲库都从这 160 条录音开始。首次启动会把数据库和 MP3 复制到 `local/library/`。此后网页中的增删和编辑都保存在这里。**Reset Library 会丢弃这些修改，将曲库恢复为最初的 160 条录音。**
 
-发布时用 `make package` 生成 `build/data.zip`。命令只打包清单指定的 163 个文件，排除个人曲库、SHS 训练数据、特征缓存和日志。如需指定其他 ZIP 直链，可用 `make download DATA_URL='…'`。
+发布时用 `make package` 生成 `build/data.zip`。命令只打包清单指定的 163 个文件，排除个人曲库、SHS 训练数据、特征缓存和日志。
 
 ## 1. 在 Docker 中开发
 
@@ -74,7 +72,7 @@ data/
 | `make run CMD='music_search --help'` | 在开发环境中执行指定命令。 |
 | `make image` | 在宿主机上构建开发镜像。工具链更新后可重新执行。 |
 | `make web` | 单独构建前端，不使用 GPU。 |
-| `make download` | 优先使用 `build/data.zip`，没有本地包时从 Google Drive 下载并安装。 |
+| `make download` | 从 Google Drive 重新下载并覆盖安装数据包。 |
 | `make package` | 将两个模型、Covers80 索引与 160 条 MP3 打包到 `build/data.zip`。 |
 | `make serve` | 打开持久化曲库并启动网页服务。 |
 | `make e2e` | 针对已运行的网页服务执行浏览器测试。 |
@@ -90,7 +88,6 @@ data/
 
 | 报错 | 检查方法 |
 |---|---|
-| `Refusing to overwrite an existing data directory` | 按上面的结构检查 `data/`。如果数据齐全，直接启动服务。 |
 | `Missing Covers80 audio` | 先从同一压缩包补齐提示中缺失的 MP3，再初始化或重置。 |
 | `A complete, closed seed database is required` | 检查 `data/covers80/music.duckdb`，关闭正在写入该文件的进程。 |
 | `Model mismatch` | 使用与数据库来自同一压缩包的 ONNX 模型和 Dense 权重。 |
