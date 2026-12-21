@@ -276,8 +276,18 @@ We used Covers80 during development, and the training set may contain other perf
 
 For a listener who remembers only a few seconds, a shortlist of playable passages offers a practical way to check a song. In our cross-version evaluation, the correct recording ranked first on more than half the queries and appeared in the top ten on nearly three out of four. Keeping events in order lets the listener start at the most likely match.
 
-We would like to train and evaluate the system on the full SHS100K dataset. How we sample excerpts also matters. In informal trials, hummed queries often worked better than melodies played on an instrument. One possible explanation is that randomly sampled excerpts contain vocals more often than instrumental passages. More balanced sampling could help the model recognize the same melody across different performances. Annotating the timing of corresponding phrases across versions would also help us measure and improve the accuracy of the suggested playback intervals.
+Moving from a small cover song benchmark to everyday use raises several questions.
 
-We would like to compare training methods and explore how well the system could perform if we removed mean pooling and retained the original FP32 features. Another open question is whether pretraining MERT on longer excerpts would improve retrieval for longer queries.
+1. **Would more training data help the model recognize unfamiliar songs?** The 2,400 training recordings represent only 116 works. We could split the full SHS100K dataset by work and gradually increase the number of training works while keeping the test collection fixed.
 
-As the collection grows, keeping the entire index in GPU memory and comparing each query with every recording will become impractical. We could adapt techniques from large search engines by storing the index on disk, loading it in batches, selecting a smaller set of candidates for alignment and distributing searches across multiple machines.
+2. **Why do hummed queries sometimes outperform instrumental ones?** We observed this gap in informal trials. Random sampling may favor passages with vocals. We could ask listeners to hum and play the same phrase, then test whether balancing vocal and instrumental training excerpts narrows the gap.
+
+3. **Does playback start at the right phrase?** A chorus can recur several times, and song labels alone cannot identify all valid matches. Annotating every occurrence of a phrase across versions would let us measure localization error and train the model to locate the phrase more precisely.
+
+4. **How can the model distinguish songs with similar melodies?** Training currently emphasizes recordings the model finds most confusing. We could compare different ways of choosing negative examples and different loss functions on the same data to see which combinations reduce these errors.
+
+5. **What would we gain by retaining the original features?** Local averaging may obscure rapid changes in pitch, and quantization reduces numerical precision. We could test removing mean pooling and restoring FP32 precision, separately and together, and compare retrieval accuracy, latency and storage costs.
+
+6. **Would longer context improve retrieval for longer queries?** MERT was pretrained on five-second excerpts. Continued pretraining on longer passages might help the model learn relationships between adjacent phrases. Comparing both models across query lengths would test this hypothesis.
+
+7. **How can search stay fast as the collection grows?** The entire index currently resides in GPU memory, and each query requires an alignment against every recording. We could store the index on disk, load it in batches and shortlist candidates before running DTW. Larger collections could be partitioned across machines that search in parallel.
