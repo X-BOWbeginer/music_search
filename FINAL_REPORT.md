@@ -6,7 +6,7 @@
 
 ## Abstract
 
-Can five seconds of audio help a listener find another performance of a song and hear the matching phrase? We use MERT to encode a query as 75 ordered frames. A linear transformation learned from SHS100K-A2A recordings scores similarities between frames, and subsequence dynamic time warping aligns the query with each candidate. On 1,600 five-second Covers80 queries, the system ranked the correct recording first **57.94%** of the time and in the top ten **74.81%** of the time. That puts the correct performance among ten playable choices for nearly three in four queries. Our web interface supports recording, selecting a clip and previewing the suggested matches. The interface and search service run together in Docker.
+Can five seconds of audio help a listener find another performance of a song and hear the matching phrase? We use MERT to encode a query as 75 ordered frames. We learn a linear transformation from SHS100K-A2A work labels, compare the transformed frames and use subsequence dynamic time warping to align the query with each candidate. On 1,600 five-second Covers80 queries, the system ranked the correct recording first **57.94%** of the time and in the top ten **74.81%** of the time. That puts the correct performance among ten playable choices for nearly three in four queries. Our web interface supports recording, selecting a clip and previewing the suggested matches. The interface and search service run together in Docker.
 
 ## 1. Introduction
 
@@ -72,15 +72,15 @@ This introduced a boundary problem. Suppose a line of the chorus runs from secon
 
 ![The same sound at 7.5 seconds occurs in five windows, moving from 4.5 seconds into the first window to 0.5 seconds into the last.](docs/figures/windows.png)
 
-*Figure 2. Each row represents a five-second window. The orange column marks the same passage near the end of the first window and near the start of the last.*
+*Figure 2. Each row is a five-second window. The marked passage falls near the end of the first window and near the beginning of the last.*
 
 In Figure 2, the sound at 7.5 seconds appears in five windows, each with different surrounding music. We average features at **the same timestamp** across windows, giving each window equal weight. This reduces the influence of window boundaries. After averaging, the index holds one vector per timestamp. Starting windows more frequently therefore leaves both the index size and the number of vector comparisons per search unchanged.
 
 ### 3.3 How do we balance retrieval accuracy, speed and storage?
 
-MERT produces 75 feature vectors per second. Storing all of them at the original precision (FP32) would take about 70 MiB of GPU memory for a single four-minute song. More vectors also mean more comparisons during search.
+We convert the audio to mono at 24 kHz. Layer 9 of MERT produces about 75 vectors per second, each with 1,024 coordinates. Storing one FP32 vector per time step would take about 70 MiB for a four-minute song. More vectors also mean more comparisons during search.
 
-Adjacent feature vectors are often similar. To balance retrieval accuracy, search speed and storage costs, we **average each group of five consecutive vectors** within a window (mean pooling). This leaves 75 frames for a five-second phrase, spaced about **67 ms** apart.
+Adjacent vectors are often similar. To balance accuracy, speed and storage, we **average each group of five consecutive vectors** within a window (mean pooling). This reduces 375 vectors to 75 frames in five seconds, or 15 frames per second, spaced about **67 ms** apart.
 
 At 120 beats per minute, a beat lasts half a second. If we sing two notes of equal duration per beat, each lasts 250 ms and spans three or four frames. That usually gives the matcher enough detail to follow the melody.
 
@@ -88,7 +88,7 @@ At 120 beats per minute, a beat lasts half a second. If we sing two notes of equ
 
 *Figure 3. Averaging the entire melody (top) gives a single vector. Averaging in small groups (bottom) preserves the order of the notes.*
 
-Using lower precision for the calculations also sped up retrieval with little effect on accuracy. We use mixed precision for computation and INT4 for vector storage. Together with local averaging, this brings the feature storage for the same four-minute song down to about **1.9 MiB**.
+We store library vectors in INT4 with one FP16 scale factor per 64 coordinates. Including these scales, the same four-minute song takes about **1.9 MiB**. At search time we quantize the query in the same way, unpack both sides to FP16 and accumulate the products in FP32 to compute frame similarities.
 
 ### 3.4 Why use subsequence DTW?
 
@@ -98,39 +98,39 @@ Dynamic time warping (DTW) is a common way to [align different performances of t
 
 For example, you might hum the first few notes a little faster and hold a later note longer. Both performances could last exactly five seconds, yet a fixed-speed comparison might pair your third note with the second note in the recording. DTW lets the same note span different numbers of frames in the two performances so the following notes can line up again.
 
-![The green alignment path adjusts to changes in tempo. Blue cells mark where a fixed-speed comparison would differ, and orange marks the endpoints.](docs/figures/alignment.png)
+![The DTW path departs from the constant-tempo diagonal in the middle of the phrase. Its endpoints mark the matched passage.](docs/figures/alignment.png)
 
-*Figure 4. Each cell represents 200 ms. The green path follows the corresponding notes. Blue marks where a fixed-speed alignment would differ. The orange endpoints mark the playback interval from 6 to 11 seconds in the recording.*
+*Figure 4. Each cell groups three frames (200 ms) on each axis. The path bends away from the diagonal as the tempo varies. The match spans seconds 6 to 11 of the recording. Search uses all 75 query frames.*
 
-We use cuBLAS to compute frame similarities and our own [CUDA kernel](modules/cuda/alignment.cu) to run subsequence DTW across recordings in parallel. The kernel returns a score for ranking each recording and a pair of timestamps for playing the suggested passage.
+We compute frame similarities with cuBLAS and align recordings in parallel with our [CUDA kernel](modules/cuda/alignment.cu). DTW keeps the path of least total distance at each endpoint. Of these paths, the one with the lowest mean distance per aligned frame pair sets the playback interval. The score is one minus that average.
 
 ### 3.5 Why standardize features before learning how to combine them?
 
-It is hard to tell from MERT's output alone which coordinates help us recognize the same melody played on different instruments. Even when all coordinates start with equal weights, those with greater variation can have more influence on the initial similarity scores. That variation may have little to do with the melody.
+MERT's output alone tells us little about which coordinates identify a melody across instruments. With equal initial weights, coordinates with greater variation can dominate similarity scores even when that variation has little to do with melody.
 
-We estimate the mean and standard deviation of each coordinate on the SHS100K-A2A training set. For both queries and references, we subtract the mean and divide by the standard deviation (Z-score standardization), then normalize each vector to unit length. For references, we then average the vectors at the same timestamp across windows with equal weights and normalize the result again.
+We estimate a mean and standard deviation per coordinate on the SHS100K-A2A training set. On both sides we subtract the mean, divide by the standard deviation (Z-score standardization) and normalize each vector to unit length. For recordings, we then average vectors at each timestamp across windows and normalize again.
 
-Finally, we use a **dense linear transformation** to combine these features. Using the work labels, the model learns weights that help rank other performances of the same song higher.
+A shared **dense linear transformation** maps each frame to a new vector, which we normalize to unit length. We freeze MERT and use work labels to train a single **1,024 × 1,024** matrix initialized to the identity. The INT4 training cache holds standardized inputs. The deployed index holds transformed, normalized outputs in INT4.
 
 ## 4. System architecture
 
 ### 4.1 From a query to playback
 
-Listeners can hum as much of a tune as they remember and try a difficult phrase several times in one recording. They then choose the clearest five seconds on the waveform. The same editor works with an existing audio file. The browser sends only the selected clip to the local search service and displays up to ten results on the same page.
+Listeners can hum as much of a tune as they remember and try a difficult phrase several times in one recording. They then choose the clearest five seconds on the waveform. The same editor works with an existing audio file. The browser sends only those five seconds as a mono WAV clip to the local service and displays up to ten results.
 
-Each result includes a suggested playback interval. In one Covers80 trial, we took a five-second clip from En Vogue's recording of *Yesterday* (19.1–24.1 seconds). The Beatles' version ranked first, with a suggested interval of 72.0–76.3 seconds. Selecting that result would start playback at the 72-second mark so the listener could check whether the two excerpts contain the same phrase.
+The web app searches the entire working library, so a clip taken from the library can retrieve its own source. The cross-version evaluation in Section 5 searches only the opposite group of recordings. In one such trial, a clip from 19.1 to 24.1 seconds of En Vogue's *Yesterday* ranked the Beatles' version first. The suggested passage ran from 72.0 to 76.3 seconds.
 
 ![The browser sends a five-second clip to the local service and receives ranked recordings with playback intervals. The service loads features at startup and reads audio files on demand.](docs/figures/architecture.png)
 
-*Figure 5. The service compares recordings using features computed in advance. It reads the audio file only when the listener selects a result for playback.*
+*Figure 5. Search uses precomputed features. Selecting a result plays the original recording from the suggested start and pauses at the end of the match.*
 
 ### 4.2 Storing and updating the library
 
-A live performance may open with a longer introduction than the studio version or leave out a verse. We index each recording separately so that playback times refer to a specific performance. When a listener adds a recording, the system extracts its features with MERT, stores them in chronological order in DuckDB and keeps the original audio file for playback.
+A live performance may have a longer introduction than the studio version. We index each recording separately so that playback times refer to a specific performance. When a listener adds a recording, the service extracts its features with MERT. DuckDB stores the metadata and ordered feature sequence. The original audio stays in a separate file for direct playback.
 
-The features for all 160 recordings in the initial library occupy about 312 MiB of GPU memory. At this scale, we can load them all when the service starts. Each search then encodes only the new five-second clip and compares it with every recording on the GPU. This saves us from reading and encoding entire songs for each query, though every addition to the library adds one more comparison per search.
+The initial 160 recordings contain 600,658 frames. At startup the service loads their compressed vectors into GPU memory, where they occupy about 312 MiB. Each search encodes only the new five-second clip and unpacks the library vectors to FP16 in batches on the GPU. This avoids rereading and encoding songs, although every recording still requires an alignment.
 
-We package the web interface and search service in a single Docker image. On first launch, the service copies the initial library to local disk. Adding a recording, removing a track or editing a title changes only that copy. Edits persist across restarts, and listeners can reset the library to restore the original 160 recordings.
+The web interface and search service share one Docker image. On first launch, the service copies the original database and audio files into a local working directory. Additions, deletions and edits to titles or artists persist across restarts. Other tabs refresh the library and clear outdated matches when they detect a change. Resetting the library restores the initial 160 recordings.
 
 ## 5. Experiments and evaluation
 
@@ -138,13 +138,11 @@ We package the web interface and search service in a single Docker image. On fir
 
 **Queries and candidates.** Covers80 contains two recordings of each of 80 works. We split the recordings into two groups of 80, with one performance of each work in each group. From every recording, we selected ten non-overlapping five-second excerpts, excluding silence. We used clips from each group to search the other, giving [1,600 queries](assets/queries.csv). Each query has one correct answer, the other recording of the same work.
 
-**Metrics.** R@1, R@5 and R@10 measure the fraction of queries for which the correct version ranks first, in the top five and in the top ten, respectively. Mean reciprocal rank (MRR) averages the reciprocal of the correct version's rank across queries, giving more credit to earlier hits.
+**Metrics.** R@1, R@5 and R@10 measure how often the correct recording ranks first, in the top five or in the top ten. Mean reciprocal rank (MRR) averages the reciprocal of its rank. Covers80 identifies matching works but provides no phrase boundaries, so these metrics measure recording retrieval only.
 
-**Training data.** During development, excluding training works whose titles might overlap with Covers80 made little difference to retrieval accuracy. To retain a wider range of performances, we estimated the normalization parameters from the 2,400 recordings in our SHS100K-A2A subset. We kept MERT frozen and trained the linear transformation on non-overlapping five-second excerpts from these recordings.
+**Training data.** Excluding possible title matches with Covers80 made little difference in earlier trials. We kept all 2,400 SHS100K-A2A recordings for normalization and training, so the datasets may share works. We cut the training audio into non-overlapping five-second clips. For each active clip sampled as a query, the positive was another performance of the same work. The five highest-scoring recordings of other works in the batch served as negatives. We trained for seven epochs with seed 42.
 
 ### 5.2 Results for five-second queries
-
-All three methods used the same queries and candidate recordings. The MERT baseline applies subsequence DTW directly to standardized features from layer 9 without learning additional retrieval weights. For CoverHunter, we report the best result we obtained on these five-second queries.
 
 | Method | R@1 | R@5 | R@10 | MRR |
 |---|---:|---:|---:|---:|
@@ -152,11 +150,27 @@ All three methods used the same queries and candidate recordings. The MERT basel
 | CoverHunter | 22.56% | 40.88% | 49.88% | 0.3230 |
 | **Proposed method** | **57.94%** | **68.38%** | **74.81%** | **0.6346** |
 
-The proposed method ranked the correct recording first for **927 of 1,600 queries**, 354 more than the MERT baseline. For another 58 queries, the correct recording ranked second.
+Our system ranked the correct version first for **927 of 1,600 queries** and second for another 58. The 354 additional first-place hits over the MERT baseline reflect the combined changes. Measuring the contribution of the linear transformation alone would require holding the other settings fixed.
 
 ![Recall for all three methods rises as the number of results considered increases from one to ten.](docs/figures/comparison.png)
 
 *Figure 6. The proposed method reached 61.56% recall with just two results, exceeding the recall of both baselines at ten results.*
+
+### 5.3 Five demos, just for fun
+
+[Watch all five demos on Google Drive](https://drive.google.com/drive/folders/184Og-QJPOrXDaDqFvsVwHzSa7onf7IQv?usp=sharing)
+
+After the Covers80 benchmark, time for a little fun. Try humming a guitar solo or playing a vocal melody on the violin. Play each five-second query, then listen for the same phrase in the results.
+
+> The bundled library includes only the Covers80 index and audio. All songs except *Let It Be* were added separately for these demos. To try those songs yourself, obtain the recordings and add them to the library through the web interface.
+
+| Five-second query | Comment |
+|---|---|
+| Humming *Let It Be* by the Beatles | Both the original and Nick Cave's cover came up. Playback started at the right line in both versions. |
+| Humming part of Jimi Hendrix's guitar solo in *Voodoo Child* | The search found the song and the exact passage in the solo. Despite the difference in timbre, the system matched the hummed melody to the electric guitar. |
+| Playing the opening riff of *Sweet Child O' Mine* by Guns N' Roses on guitar | The opening riff alone was enough to find the song. |
+| Playing the same riff one semitone higher | Playing the riff one semitone higher still brought up the same song. |
+| Playing the vocal melody of *Aankhein Khuli* from the Indian film *Mohabbatein* on the violin (thanks to my friend for recording the violin part) | The song made the top ten in this demo but did not rank first. Some attempts missed it altogether. Background noise or the difference in timbre between violin and voice may have made the melody harder to match. |
 
 ## 6. Conclusion and future work
 
@@ -176,4 +190,4 @@ Moving from a small cover song benchmark to everyday use raises several question
 
 6. **Would longer context improve retrieval for longer queries?** MERT was pretrained on five-second excerpts. Continued pretraining on longer passages might help the model learn relationships between adjacent phrases. Comparing both models across query lengths would test this hypothesis.
 
-7. **How can search stay fast as the collection grows?** The entire index currently resides in GPU memory, and each query requires an alignment against every recording. We could store the index on disk, load it in batches and shortlist candidates before running DTW. Larger collections could be partitioned across machines that search in parallel.
+7. **How can search stay fast as the collection grows?** All compressed vectors currently reside in GPU memory, and each query requires an alignment against every recording. We could keep the index on disk, load it in batches on demand and shortlist candidates before running DTW. Larger collections could be partitioned across machines that search in parallel.
