@@ -42,7 +42,7 @@ Liu et al. introduced [CoverHunter](https://arxiv.org/abs/2306.09025) in 2023. I
 
 ### 2.4 Related datasets
 
-**[SHS100K](https://github.com/NovaFrost/SHS100K)** groups over 100,000 recordings of roughly 10,000 works by song ID. We used the full catalog to check the work and performer associated with each training recording.
+**[SHS100K](https://github.com/NovaFrost/SHS100K)** groups over 100,000 recordings of roughly 10,000 works by song ID.
 
 **[SHS100K-A2A](https://huggingface.co/datasets/Wissam42/SHS100K-A2A)** is an audio subset of SHS100K. We used [2,400 performances of 116 works](assets/shs_split.csv) to train the retrieval model to recognize different versions of the same song.
 

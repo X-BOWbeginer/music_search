@@ -42,7 +42,7 @@ Liu 等人于 2023 年提出的 [CoverHunter](https://arxiv.org/abs/2306.09025) 
 
 ### 2.4 相关数据集
 
-**[SHS100K 全集](https://github.com/NovaFrost/SHS100K)** 收录了约一万首作品、十多万条录音的资料，按作品编号将同一首歌的不同版本归在一起。我们使用全集的曲目清单，核对每条训练录音对应的作品和演唱者。
+**[SHS100K 全集](https://github.com/NovaFrost/SHS100K)** 收录了约一万首作品、十多万条录音的资料，按作品编号将同一首歌的不同版本归在一起。
 
 **[SHS100K-A2A](https://huggingface.co/datasets/Wissam42/SHS100K-A2A)** 是 SHS100K 的音频子集。我们用其中 [116 首作品的 2,400 条录音](assets/shs_split.csv) 训练检索模型，让它学会识别同一首歌的不同演绎。
 
