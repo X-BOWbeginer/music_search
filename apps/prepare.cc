@@ -6,12 +6,12 @@
 #include <set>
 #include <stdexcept>
 
+#include "audio/audio.h"
 #include "audio/encoder.h"
 #include "common/constants.h"
 #include "common/paths.h"
 #include "database/database.h"
 #include "io/npz.h"
-#include "training/decode.h"
 #include "training/train.h"
 
 namespace fs = std::filesystem;

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AudioLines, CircleHelp, LoaderCircle, Mic, Square, Upload, X } from 'lucide-react'
-import { decode, getJson, sliceWav, time, type Clip, type Results as ResultData, type Track } from './audio'
+import { audioExtensions, decode, getJson, sliceWav, time, type Clip, type Results as ResultData, type Track } from './audio'
 import { Sleeve } from './Artwork'
 import { Editor, useRecorder } from './Query'
 import { Results } from './Results'
@@ -126,13 +126,13 @@ function App() {
               <button className="secondary" onClick={() => file.current?.click()}><Upload size={19}/>Upload audio</button>
             </>}
           </div>
-          <input ref={file} type="file" accept="audio/*,.wav,.mp3,.flac,.ogg" hidden onChange={e => {
+          <input ref={file} type="file" accept={`audio/*,${audioExtensions}`} hidden onChange={e => {
             const audio = e.target.files?.[0]
             if (audio) void open(audio, audio.name)
             e.target.value = ''
           }}/>
           <small className="formats">{recording ? 'Only the five seconds you select will be sent for search.'
-            : 'Or drop an audio file here · MP3, WAV, FLAC, OGG'}</small>
+            : 'Drop a file here to open it in your browser'}</small>
         </div>
         {recording ? <section className="panel recording">
           <div className="tag"><span className="dot red"/> Microphone</div>

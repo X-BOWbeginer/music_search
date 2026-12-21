@@ -6,34 +6,24 @@
 #include <string>
 #include <vector>
 
+#include "audio/test_wav.h"
 #include "common/constants.h"
 
 namespace music_search {
 
 TEST(Audio, ResamplesFiveSecondsToModelRate) {
-  std::vector<float> clip(16000 * kSeconds, 0.2f);
-  auto result = Resample(clip.data(), clip.size(), 16000);
-  ASSERT_EQ(result.size(), kRate * kSeconds);
-  EXPECT_NEAR(result[kRate], 0.2f, 1e-5);
+  for (int rate : {8000, 16000, 22050, 24000, 44100, 48000, 96000, 192000}) {
+    SCOPED_TRACE(rate);
+    std::vector<float> clip(rate * kSeconds, 0.2f);
+    auto result = Resample(clip.data(), clip.size(), rate);
+    ASSERT_EQ(result.size(), kRate * kSeconds);
+    EXPECT_NEAR(result[kRate], 0.2f, 1e-5);
+  }
 }
 
 TEST(Audio, DecodesAnExactFiveSecondMemoryClip) {
   constexpr int rate = 24000;
-  constexpr int bytes = rate * 5 * 2;
-  std::string clip(44 + bytes, 0);
-  auto put = [&](int at, int value) {
-    for (int i = 0; i < 4; ++i) clip[at + i] = static_cast<char>(value >> (8 * i));
-  };
-  clip.replace(0, 4, "RIFF");
-  put(4, 36 + bytes);
-  clip.replace(8, 8, "WAVEfmt ");
-  put(16, 16);
-  put(20, 1 | (1 << 16));
-  put(24, rate);
-  put(28, rate * 2);
-  put(32, 2 | (16 << 16));
-  clip.replace(36, 4, "data");
-  put(40, bytes);
+  auto clip = TestWav(rate, rate * kSeconds);
   clip[45] = 64;
   auto audio = ReadQueryWav(clip);
   EXPECT_EQ(audio.rate, rate);
@@ -42,6 +32,14 @@ TEST(Audio, DecodesAnExactFiveSecondMemoryClip) {
   clip.resize(clip.size() - 4);
   EXPECT_THROW(ReadQueryWav(clip), std::invalid_argument);
   EXPECT_THROW(ReadQueryWav("not audio"), std::invalid_argument);
+}
+
+TEST(Audio, RequiresAnExactMonoPcmQuery) {
+  constexpr int frames = kRate * kSeconds;
+  EXPECT_THROW(ReadQueryWav(TestWav(kRate, frames - 1)), std::invalid_argument);
+  EXPECT_THROW(ReadQueryWav(TestWav(kRate, frames + 1)), std::invalid_argument);
+  EXPECT_THROW(ReadQueryWav(TestWav(kRate, frames, 2)), std::invalid_argument);
+  EXPECT_THROW(ReadQueryWav(TestWav(4000, 4000 * kSeconds)), std::invalid_argument);
 }
 
 TEST(Audio, RejectsInvalidInputs) {

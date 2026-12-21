@@ -15,7 +15,7 @@ FROM nvidia/cuda:12.8.1-devel-ubuntu24.04 AS toolchain
 ARG CUDNN_VERSION
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libcudnn9-cuda-12=${CUDNN_VERSION} \
-    ca-certificates cmake g++ git ninja-build libarchive-dev libsndfile1-dev libsoxr-dev \
+    ca-certificates cmake g++ git ninja-build libarchive-dev \
     && rm -rf /var/lib/apt/lists/*
 
 FROM toolchain AS dev
@@ -52,7 +52,7 @@ FROM nvidia/cuda:12.8.1-runtime-ubuntu24.04 AS runtime
 ARG CUDNN_VERSION
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libcudnn9-cuda-12=${CUDNN_VERSION} \
-    libarchive13t64 libsndfile1 libsoxr0 zlib1g \
+    libarchive13t64 zlib1g \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /opt/onnxruntime/ /usr/local/lib/
 COPY --from=build /opt/libduckdb.so /usr/local/lib/

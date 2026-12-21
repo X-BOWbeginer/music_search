@@ -4,5 +4,5 @@ target_link_libraries(music_search_library PUBLIC music_search_retrieval
 
 music_search_add_test(library)
 if(BUILD_TESTING)
-  target_link_libraries(library_test PRIVATE Audio::sndfile music_search_database music_search_io)
+  target_link_libraries(library_test PRIVATE music_search_database music_search_io)
 endif()

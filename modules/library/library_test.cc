@@ -1,7 +1,6 @@
 #include "library/library.h"
 
 #include <gtest/gtest.h>
-#include <sndfile.h>
 
 #include <cmath>
 #include <cstdlib>
@@ -11,7 +10,9 @@
 #include <string>
 #include <vector>
 
+#include "audio/audio.h"
 #include "audio/encoder.h"
+#include "audio/test_wav.h"
 #include "common/constants.h"
 #include "common/paths.h"
 #include "database/database.h"
@@ -45,7 +46,7 @@ TEST_F(TemporaryLibrary, OnlyOwnsDedicatedDirectoriesAndManagedAudio) {
   EXPECT_THROW(Storage(path / "library", path / "seed.duckdb", {}), std::runtime_error);
   std::ofstream(storage.Incoming(".wav")) << "partial";
   std::ofstream(storage.Audio() / "private.mp3") << "private";
-  auto unused = storage.Audio() / (std::string(64, 'a') + ".mp3");
+  auto unused = storage.Audio() / (std::string(64, 'a') + ".webm");
   std::ofstream(unused) << "unreferenced";
   fs::create_symlink(path / "originals" / "song.wav", storage.Audio() / "external.wav");
   EXPECT_TRUE(AudioPath({"x", "external.wav", {}}, storage.Audio()).empty());
@@ -56,21 +57,37 @@ TEST_F(TemporaryLibrary, OnlyOwnsDedicatedDirectoriesAndManagedAudio) {
   EXPECT_FALSE(fs::exists(storage.Incoming(".wav")));
   EXPECT_FALSE(fs::exists(unused));
   EXPECT_EQ(AudioExtension("Two.WAV"), ".wav");
+  EXPECT_EQ(AudioExtension("Voice.M4A"), ".m4a");
+  for (const auto* ext :
+       {".mp3", ".wav", ".flac", ".ogg", ".oga", ".opus", ".m4a", ".aac", ".webm", ".aiff", ".aif"})
+    EXPECT_EQ(AudioExtension(std::string("song") + ext), ext);
   EXPECT_THROW(AudioExtension("song.exe"), std::invalid_argument);
 }
 
-void WriteTone(const fs::path& file, int hz) {
-  SF_INFO info{};
-  info.channels = 1;
-  info.samplerate = kRate;
-  info.format = SF_FORMAT_WAV | SF_FORMAT_PCM_16;
-  auto* output = sf_open(file.c_str(), SFM_WRITE, &info);
-  ASSERT_NE(output, nullptr);
-  std::vector<float> samples(kRate * 7);
-  for (size_t i = 0; i < samples.size(); ++i)
-    samples[i] = 0.5f * std::sin(i * hz * 6.283185307 / kRate);
-  EXPECT_EQ(sf_write_float(output, samples.data(), samples.size()), sf_count_t(samples.size()));
-  EXPECT_EQ(sf_close(output), 0);
+TEST_F(TemporaryLibrary, DownmixesBeforeCroppingAndChecksTheContainer) {
+  constexpr int rate = 44100;
+  auto stereo = TestWav(rate, 6 * rate, 2);
+  stereo[44 + 4 * rate + 1] = 64;
+  std::ofstream(path / "track.wav", std::ios::binary) << stereo;
+  const auto audio = ReadUpload(path / "track.wav");
+  ASSERT_EQ(audio.samples.size(), 6 * rate);
+  EXPECT_FLOAT_EQ(audio.samples[rate], 0.25f);
+  auto clip = ReadAudio(path / "track.wav", 1);
+  ASSERT_EQ(clip.samples.size(), 5 * rate);
+  EXPECT_FLOAT_EQ(clip.samples.front(), 0.25f);
+  EXPECT_THROW(ReadAudio(path / "track.wav", 1.1), std::runtime_error);
+  std::ofstream(path / "track.m4a", std::ios::binary) << stereo;
+  EXPECT_THROW(ReadUpload(path / "track.m4a"), std::invalid_argument);
+}
+
+TEST_F(TemporaryLibrary, GeneratesPlayableWavWithoutChangingTheOriginal) {
+  auto wav = TestWav(kRate, kRate * kSeconds);
+  wav[45] = 64;
+  std::ofstream(path / "voice.wav", std::ios::binary) << wav;
+  auto clip = ReadQueryWav(PreviewWav(path / "voice.wav"));
+  ASSERT_EQ(clip.samples.size(), kRate * kSeconds);
+  EXPECT_FLOAT_EQ(clip.samples.front(), 0.5f);
+  EXPECT_EQ(fs::file_size(path / "voice.wav"), wav.size());
 }
 
 std::string Contents(const fs::path& file) {
@@ -92,7 +109,10 @@ TEST_F(TemporaryLibrary, PreservesEmptyAndEditedLibrariesAndRestoresSeed) {
   const auto dir = path / "library";
   fs::create_directories(song.parent_path());
   fs::copy_file(sample, song);
-  WriteTone(path / "new.wav", 330);
+  auto tone = TestWav(kRate, kRate * 7);
+  for (int i = 0; i < kRate * 7; ++i)
+    tone[45 + i * 2] = static_cast<char>(64 * std::sin(i * 330 * 6.283185307 / kRate));
+  std::ofstream(path / "new.wav", std::ios::binary) << tone;
   const auto original = Contents(song);
   const auto upload = Contents(path / "new.wav");
   const auto metric = path / "identity.npz";

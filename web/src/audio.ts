@@ -1,5 +1,8 @@
 import encodeWav from 'audiobuffer-to-wav'
 
+export const audioExtensions = '.mp3,.wav,.flac,.ogg,.oga,.opus,.m4a,.aac,.webm,.aif,.aiff'
+export const audioFormats = 'MP3, WAV, FLAC, Ogg, Opus, M4A, AAC, WebM, AIFF'
+
 export const clipSeconds = 5
 
 export type Track = {
@@ -26,11 +29,14 @@ export async function decode(source: Blob, name: string, start = 0): Promise<Cli
   const context = new AudioContext()
   try {
     const data = await context.decodeAudioData(await source.arrayBuffer()).catch(() => {
-      throw new Error('This browser could not open the audio. Try an MP3 or WAV file.')
+      throw new Error('This browser cannot open the audio locally. Try a WAV or MP3 file, or import the recording through Add music.')
     })
-    if (data.length < data.sampleRate * clipSeconds) throw new Error('The recording needs at least five seconds of audio.')
-    const buffer = data.numberOfChannels === 1 ? data : context.createBuffer(1, data.length, data.sampleRate)
-    if (data.numberOfChannels > 1) {
+    // Web Audio can round an exact five-second recording down by one sample.
+    const minimum = data.sampleRate * clipSeconds
+    if (data.length < minimum - 1) throw new Error('The recording needs at least five seconds of audio.')
+    let buffer = data
+    if (data.numberOfChannels > 1 || data.length < minimum) {
+      buffer = context.createBuffer(1, Math.max(minimum, data.length), data.sampleRate)
       const mono = buffer.getChannelData(0)
       for (let channel = 0; channel < data.numberOfChannels; channel++) {
         const values = data.getChannelData(channel)

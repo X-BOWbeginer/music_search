@@ -9,7 +9,7 @@ target_link_libraries(music_search_encode PRIVATE CLI11::CLI11 spdlog::spdlog mu
 if(MUSIC_SEARCH_PREPARE_SHS)
   add_executable(music_search_prepare prepare.cc)
   target_link_libraries(music_search_prepare PRIVATE music_search_audio music_search_database
-    music_search_decoder music_search_io music_search_training spdlog::spdlog)
+    music_search_io music_search_training spdlog::spdlog)
 endif()
 
 add_executable(music_search_pack pack.cc)

@@ -33,13 +33,19 @@ void Reply(Response& response, const Json& body, int status = 200) {
 }
 
 Json Describe(const Track& track) {
+  const auto path = AudioPath(track);
+  const auto extension = path.extension();
+  std::string url = "/api/recordings/" + track.id + "/audio";
+  // Some browsers cannot play AAC, ALAC or AIFF directly.
+  if (extension == ".m4a" || extension == ".aac" || extension == ".aif" || extension == ".aiff")
+    url += "?format=wav";
   return {{"id", track.id},
           {"title", track.title},
           {"artist", track.artist},
           {"duration", track.duration},
           {"start", 0},
-          {"playable", !AudioPath(track).empty()},
-          {"audio_url", "/api/recordings/" + track.id + "/audio"}};
+          {"playable", !path.empty()},
+          {"audio_url", url}};
 }
 
 std::string_view Clip(const Request& request) {
@@ -264,7 +270,12 @@ void Serve(Library& library, const std::string& host, int port, const fs::path& 
                auto path = AudioPath(*track);
                if (path.empty()) return Reply(res, {{"error", "Recording unavailable."}}, 404);
                res.set_header("Accept-Ranges", "bytes");
-               res.set_file_content(path.string());
+               if (req.get_param_value("format") == "wav") {
+                 res.set_content(PreviewWav(path), "audio/wav");
+                 return;
+               }
+               const auto* mime = AudioMimeType(path.extension().string());
+               res.set_file_content(path.string(), mime ? mime : "application/octet-stream");
              });
 
   server.Post("/api/search", [&](const Request& req, Response& res) {

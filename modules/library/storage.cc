@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "audio/audio.h"
 #include "database/database.h"
 
 namespace fs = std::filesystem;
@@ -67,8 +68,7 @@ std::string AudioExtension(const fs::path& file) {
   auto extension = file.extension().string();
   std::transform(extension.begin(), extension.end(), extension.begin(),
                  [](unsigned char c) { return std::tolower(c); });
-  if (extension != ".mp3" && extension != ".wav" && extension != ".flac" && extension != ".ogg")
-    throw std::invalid_argument("Choose an MP3, WAV, FLAC or Ogg file.");
+  if (!AudioMimeType(extension)) throw std::invalid_argument("Unsupported audio file extension.");
   return extension;
 }
 
@@ -156,8 +156,7 @@ void Storage::Collect(const std::vector<Track>& tracks) const noexcept {
       if (!entry.is_regular_file() || entry.is_symlink() || keep.count(path.filename().string()))
         continue;
       if (path.stem() != "incoming" && !IsDigest(path.stem().string())) continue;
-      auto ext = path.extension();
-      if (ext == ".mp3" || ext == ".flac" || ext == ".ogg" || ext == ".wav") fs::remove(path);
+      if (AudioMimeType(path.extension().string())) fs::remove(path);
     }
     fs::remove(Next(directory_));
     fs::remove(Next(directory_).string() + ".wal");

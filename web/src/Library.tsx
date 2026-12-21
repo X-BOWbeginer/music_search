@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AudioLines, Check, ChevronLeft, ChevronRight, LibraryBig, LoaderCircle, Pause, Pencil, Play, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react'
-import { getJson, type Track } from './audio'
+import { audioExtensions, audioFormats, getJson, type Track } from './audio'
 import { Cover } from './Artwork'
 import './library.css'
 
@@ -205,7 +205,7 @@ export function Library({ count, onChange, onChoose, disabled }: Props) {
               {stats && <> · {size(stats.audio_bytes)} audio · {size(stats.database_bytes)} database · {size(stats.vector_bytes)} INT4 GPU vectors</>}</p>
           </div>
           <button className="primary" disabled={busy} onClick={() => picker.current?.click()}><Plus size={18}/>Add music</button>
-          <input ref={picker} type="file" aria-label="Add recordings" accept=".mp3,.wav,.flac,.ogg" multiple hidden
+          <input ref={picker} type="file" aria-label="Add recordings" accept={audioExtensions} multiple hidden
             onChange={e => { void add(Array.from(e.target.files ?? [])); e.target.value = '' }}/>
           <button className="round" aria-label="Close library" onClick={close}><X size={18}/></button>
         </div>
@@ -248,7 +248,7 @@ export function Library({ count, onChange, onChoose, disabled }: Props) {
         <footer className="line">
           <button className="plain reset-library" disabled={busy} onClick={() => setAction({ kind: 'reset' })}>
             <RotateCcw size={15}/>Reset Library</button>
-          <span className="formats">MP3, WAV, FLAC, Ogg · 5 sec–15 min · 32 files / 80 MiB</span>
+          <span className="formats">{audioFormats} · 5 sec–15 min · 32 files / 80 MiB</span>
           {list && <div className="pages"><button className="icon" aria-label="Previous page" disabled={list.page <= 1}
             onClick={() => setPage(list.page - 1)}><ChevronLeft size={16}/></button>
             <span>{list.page} / {list.pages}</span>

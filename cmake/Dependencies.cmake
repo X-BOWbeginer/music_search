@@ -20,16 +20,7 @@ FetchContent_Declare(googletest
 include("${CMAKE_CURRENT_LIST_DIR}/Cuda.cmake")
 find_package(LibArchive REQUIRED)
 
-function(import_audio_library name header)
-  find_path(${name}_INCLUDE_DIR "${header}" REQUIRED)
-  find_library(${name}_LIBRARY "${name}" REQUIRED)
-  add_library(Audio::${name} UNKNOWN IMPORTED)
-  set_target_properties(Audio::${name} PROPERTIES
-    IMPORTED_LOCATION "${${name}_LIBRARY}"
-    INTERFACE_INCLUDE_DIRECTORIES "${${name}_INCLUDE_DIR}")
-endfunction()
-import_audio_library(sndfile sndfile.h)
-import_audio_library(soxr soxr.h)
+include("${CMAKE_CURRENT_LIST_DIR}/FFmpeg.cmake")
 
 FetchContent_MakeAvailable(CLI11 rapidcsv)
 if(BUILD_TESTING)
@@ -42,6 +33,3 @@ include("${CMAKE_CURRENT_LIST_DIR}/OnnxRuntime.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/Server.cmake")
 
 option(MUSIC_SEARCH_PREPARE_SHS "Build the offline SHS audio importer" OFF)
-if(MUSIC_SEARCH_PREPARE_SHS)
-  include("${CMAKE_CURRENT_LIST_DIR}/ShsAudio.cmake")
-endif()

@@ -15,6 +15,9 @@ struct Audio {
   std::string title{}, artist{};
 };
 
+const char* AudioMimeType(std::string_view extension);
+std::string PreviewWav(const std::filesystem::path& path);
+Audio DecodeM4a(std::string_view bytes);
 Audio ReadAudio(const std::filesystem::path& path, double start_seconds = -1);
 Audio ReadUpload(const std::filesystem::path& path);
 Audio ReadQueryWav(std::string_view bytes);

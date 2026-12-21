@@ -2,7 +2,9 @@
 
 The web checkpoint ranked the correct recording first for **920 of 1,600 queries**. The gallery is built from the 160 original Covers80 recordings. Each query searches 80 recordings from the opposite side of the catalog. See the [per-query results](rankings.csv), [metrics and checksums](metrics.json), [training log](training.csv) and [reproduction steps](../../README.md#4-run-the-covers80-benchmark).
 
-The checksums in `metrics.json` describe the original benchmark files. The [release bundle](../../README.md#data-layout) stores both models under `data/models/`. Updating the audio directory stored in DuckDB changed the database checksum and size. Replaying all 1,600 queries from the extracted bundle produced the same `rankings.csv` byte for byte.
+The checksums in `metrics.json` describe the original benchmark files. The [release bundle](../../README.md#data-layout) stores both models under `data/models/`. Updating the audio directory stored in DuckDB changed the database checksum and size. Before the FFmpeg migration, replaying all 1,600 queries from the extracted bundle reproduced `rankings.csv` byte for byte.
+
+With the same models, bundled index and query offsets, FFmpeg decoding and resampling yielded 927 first-place hits (57.9375%), 1,197 top-ten hits (74.8125%) and an MRR of 0.634591. The top result changed for 52 queries. The files and comparison below preserve the original experiment.
 
 ## Comparison
 
