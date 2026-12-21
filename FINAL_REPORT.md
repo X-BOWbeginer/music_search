@@ -80,7 +80,7 @@ In Figure 2, the sound at 7.5 seconds appears in five windows, each with differe
 
 MERT produces 75 feature vectors per second. Storing all of them at the original precision (FP32) would take about 70 MiB of GPU memory for a single four-minute song. More vectors also mean more comparisons during search.
 
-We found that vectors close together in time were often similar, so we tried averaging them in small groups within each window (mean pooling). Of the group sizes we tested, **averaging every five consecutive vectors** gave the highest retrieval accuracy. This leaves 75 frames for a five-second phrase, spaced about **67 ms** apart.
+Adjacent feature vectors are often similar. To balance retrieval accuracy, search speed and storage costs, we **average each group of five consecutive vectors** within a window (mean pooling). This leaves 75 frames for a five-second phrase, spaced about **67 ms** apart.
 
 At 120 beats per minute, a beat lasts half a second. If we sing two notes of equal duration per beat, each lasts 250 ms and spans three or four frames. That usually gives the matcher enough detail to follow the melody.
 
