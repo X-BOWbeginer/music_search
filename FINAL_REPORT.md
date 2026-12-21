@@ -272,8 +272,14 @@ In addition to learning retrieval weights, the proposed method uses a finer time
 
 We used Covers80 during development, and the training set may contain other performances of some of its works. These results measure cross-version retrieval on this collection. Evaluating whether the suggested playback intervals contain the requested phrase would require annotations of corresponding passages in different recordings.
 
-## 6. Conclusion and future work
+## 6. Conclusion
 
 For a listener who remembers only a few seconds, a shortlist of playable passages offers a practical way to check a song. In our cross-version evaluation, the correct recording ranked first on more than half the queries and appeared in the top ten on nearly three out of four. Keeping events in order lets the listener start at the most likely match.
 
-We plan to evaluate humming from memory, instrumental performances and short recordings made on the spot separately. With human annotations of corresponding phrases, we could answer both questions from the introduction. Did the system find the right song? Did it take the listener to the line they wanted to hear?
+## 7. Future work
+
+We would like to train and evaluate the system on the full SHS100K dataset. How we sample excerpts also matters. In informal trials, hummed queries often worked better than melodies played on an instrument. One possible explanation is that randomly sampled excerpts contain vocals more often than instrumental passages. More balanced sampling could help the model recognize the same melody across different performances. Annotating the timing of corresponding phrases across versions would also help us measure and improve the accuracy of the suggested playback intervals.
+
+We would like to compare training methods and explore how well the system could perform if we removed mean pooling and retained the original FP32 features. Another open question is whether pretraining MERT on longer excerpts would improve retrieval for longer queries.
+
+As the collection grows, keeping the entire index in GPU memory and comparing each query with every recording will become impractical. We could adapt techniques from large search engines by storing the index on disk, loading it in batches, selecting a smaller set of candidates for alignment and distributing searches across multiple machines.
