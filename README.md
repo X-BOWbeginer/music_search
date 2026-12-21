@@ -83,35 +83,33 @@ The [development image](Dockerfile) includes Ubuntu 24.04, CUDA 12.8.1, cuDNN 9.
 
 #### Commands in the Dev Container
 
-Run these commands in the Dev Container terminal at `/workspace`. The [Makefile](Makefile) runs them directly in the active container.
+Run these commands in `/workspace`. Plain `make` builds the project. Run `make help` to see which [targets](Makefile) are available in each environment.
 
 | Command | Action |
 |---|---|
-| `make` or `make build` | Configure and incrementally compile the C++ and CUDA targets. |
-| `make test` | Build and run CTest. Use `make test ARGS='-R help'` to run only the CLI help tests. |
+| `make build` | Incrementally compile C++ and CUDA into `build/docker/` with the [dev preset](CMakePresets.json). |
 | `make clean` | Clean compiled targets while keeping downloaded dependencies and data. |
-| `make web` | Build the static web client in `web/dist/`. |
-| `make serve` | Build the client and server, then start the app on port 8080. |
-| `make download` | Download a fresh copy from Google Drive and overwrite the bundled files. |
-| `make package` | Package the two models, Covers80 index and 160 MP3s in `build/data.zip`. |
+| `make test` | Build the project and run CTest. |
+| `make serve` | Build the web client and server, then start the app on port 8080 by default. |
+| `make benchmark` | Run the [Covers80 benchmark](#4-run-the-covers80-benchmark) and write per-query rankings to `build/rankings.csv`. |
+| `make prepare` | Build the optional SHS importer and extract [training features](#5-refit-the-dense-metric). |
 
-CTest uses the GPU. Tests that need the encoder or sample library run when their inputs are present. The [dev preset](CMakePresets.json) compiles for the visible GPU with debug symbols in `build/docker/`. After switching GPU architectures, run `make build BUILD_ARGS=--clean-first` to recompile the CUDA kernels.
+Run `nvidia-smi` in the container to check GPU access. CTest uses the GPU. Install the data bundle to include the model and library tests. After building, use `ctest --preset dev -R help` to run only the CLI help tests.
 
 #### Commands on the host
 
-Use a Linux or WSL 2 terminal in the project root for these tasks.
+Use a Linux or WSL 2 terminal in the project root. Plain `make` and `make help` list the available commands.
 
 | Command | Action |
 |---|---|
-| `make image` | Rebuild the development image after a toolchain change. |
-| `make run CMD=nvidia-smi` | Check which GPUs Docker can access. |
-| `make shell` | Open a temporary GPU container for command-line development. Use `exit` to leave. |
-| `make e2e` | Run the [browser tests](web/tests) against a running app. |
-| `make release` | Build the optional [deployment image](#3-build-a-deployment-image). |
+| `make image` | Build the development image. |
+| `make download` | Download and extract the models and sample library, overwriting matching files. You can also [install them manually](#first-run). |
+| `make serve` | Start the app in Docker. Set `PORT=8081` to change the host port. |
+| `make e2e` | Run the [browser tests](web/tests) against the running app with Playwright. |
+| `make package` | Package the models, index and 160 MP3s in `build/data.zip`. |
+| `make release` | Build the [deployment image](#3-build-a-deployment-image). |
 
 For an end-to-end test, run `make serve` in one host terminal and `make e2e` in another. If you changed the port, pass the same `PORT` value to both commands. Playwright runs in a separate container and submits real searches, so the library needs playable recordings.
-
-The host [Makefile](Makefile) also forwards development commands such as `make test` to a [temporary Compose container](https://docs.docker.com/reference/cli/docker/compose/run/) with your Linux user and group IDs. Pass paths relative to the project root.
 
 #### Data layout
 
@@ -140,17 +138,17 @@ For distribution, `make package` writes `build/data.zip` using an explicit list 
 
 #### Search from the command line
 
-In the Dev Container, run the following command to search the original Covers80 database with a bundled MP3.
+The Dev Container adds `build/docker/` to `PATH`. Run the tools directly from `/workspace`. After editing C++ or CUDA, run `make build` first. This example searches the original Covers80 database with a bundled MP3.
 
 ```bash
-make search ARGS='data/covers80/audio/A_Whiter_Shade_Of_Pale/annie_lennox+Medusa+03-A_Whiter_Shade_Of_Pale.mp3 --start 2.38 --top 10'
+music_search search data/covers80/audio/A_Whiter_Shade_Of_Pale/annie_lennox+Medusa+03-A_Whiter_Shade_Of_Pale.mp3 --start 2.38 --top 10
 ```
 
-For your own query, place a recording of at least five seconds at `local/query.wav` and run `make search ARGS='local/query.wav --top 10'`. Use the browser to search the working library with your additions and edits.
+For your own query, place a recording of at least five seconds at `local/query.wav` and run `music_search search local/query.wav --top 10`. Use the browser to search the working library with your additions and edits.
 
 Each result gives the rank, track ID, similarity score, suggested start and end times in seconds, and recording name. The engine reads five seconds starting at `--start`. Pass several query paths in one command to reuse the model and index. Interactive search includes the source recording when it is in the index.
 
-The `index`, `search`, `benchmark`, `encode` and `train` targets build the tools first. Pass options with `ARGS`. Quote paths that contain spaces, as in `make search ARGS='"local/my query.wav" --top 5'`.
+Use `music_search search --help` to list options. Quote paths that contain spaces, as in `music_search search "local/my query.wav" --top 5`.
 
 #### Local HTTP API
 
@@ -190,7 +188,7 @@ Only new recordings go through MERT. After each import batch the server prepares
 
 Use the same `mert-l9-pool5.onnx` across supported GPUs. The file contains the model graph and weights in standard ONNX format (opset 17). [ONNX Runtime](https://onnxruntime.ai/docs/execution-providers/) selects the implementation of each operation for the available hardware.
 
-The current search application requires an NVIDIA GPU. The [encoder](modules/audio/encoder.cc) uses the [CUDA execution provider](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html), and the [DTW search](modules/cuda) uses CUDA kernels. When switching GPU architectures, keep the model file. Use a deployment image that supports the target GPU or rebuild the development binaries with `make build BUILD_ARGS=--clean-first` on the new machine.
+The current search application requires an NVIDIA GPU. The [encoder](modules/audio/encoder.cc) uses the [CUDA execution provider](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html), and the [DTW search](modules/cuda) uses CUDA kernels. When switching GPU architectures, keep the model file. Use a deployment image that supports the target GPU or rebuild the development binaries with `make clean && make build` on the new machine.
 
 #### Encoder format
 
@@ -217,10 +215,10 @@ The deployment build targets multiple GPU architectures because the image builde
 Run the benchmark **in the Dev Container**. The bundle contains the complete search index and the MP3s used for the benchmark. The [catalog](assets/covers80.csv) selects 160 recordings and the [query manifest](assets/queries.csv) fixes each five-second excerpt.
 
 ```bash
-make benchmark ARGS='--output build/rankings.csv'
+make benchmark
 ```
 
-To rebuild the index for research, run `make encode` to cache features in `local/research/covers80/features/`, then `make index` to write `local/research/covers80/music.duckdb`. Select this copy with `make benchmark ARGS='--database local/research/covers80/music.duckdb'`.
+`make benchmark` prints aggregate metrics and overwrites `build/rankings.csv`. To rebuild the index for research, run `music_search_encode` to cache features in `local/research/covers80/features/`, then `music_search build` to write `local/research/covers80/music.duckdb`. Evaluate this copy with `music_search benchmark --database local/research/covers80/music.duckdb`.
 
 Each of the 1,600 queries searches 80 recordings. The correct version ranked first for **927 queries** and in the top ten for **1,197**. See the [benchmark results](results/pool5_int4/README.md) and [per-query rankings and playback intervals](results/pool5_int4/rankings.csv).
 
@@ -230,21 +228,21 @@ To refit the retrieval weights, work **in the Dev Container**. After installing 
 
 ```bash
 make prepare
-make pack ARGS='--discard-intermediate'
-make train ARGS='local/research/shs/refit.npz 7 42'
+music_search_pack --discard-intermediate
+music_search_train local/research/shs/refit.npz 7 42
 ```
 
 Evaluate the new weights against Covers80 using a separate research database.
 
 ```bash
-make encode
-make index ARGS='--method local/research/shs/refit.npz --database local/research/covers80/refit.duckdb'
-make benchmark ARGS='--database local/research/covers80/refit.duckdb --output build/refit.csv'
+music_search_encode
+music_search build --method local/research/shs/refit.npz --database local/research/covers80/refit.duckdb
+music_search benchmark --database local/research/covers80/refit.duckdb --output build/refit.csv
 ```
 
-- `make prepare` decodes M4A from Parquet and saves temporary FP16 frames under `local/research/shs/pool5/`.
-- `make pack` fits per-coordinate statistics on the full SHS subset and writes normalized INT4 inputs under `local/research/shs/int4/`. The optional flag removes each intermediate only after verifying its packed copy. The source audio stays intact.
-- `make train` starts Dense from the identity matrix. It refuses to overwrite an existing checkpoint. The web server continues to use the weights in `data/models/pool5_int4.npz`.
+- `make prepare` builds the importer, decodes M4A from Parquet and saves temporary FP16 frames under `local/research/shs/pool5/`.
+- `music_search_pack` fits per-coordinate statistics on the full SHS subset and writes normalized INT4 inputs under `local/research/shs/int4/`. The optional flag removes each intermediate only after verifying its packed copy. The source audio stays intact.
+- `music_search_train` starts Dense from the identity matrix. It refuses to overwrite an existing checkpoint. The web server continues to use the weights in `data/models/pool5_int4.npz`.
 
 ### Third-party dependencies
 

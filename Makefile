@@ -1,82 +1,67 @@
-.DEFAULT_GOAL := build
-
-DEV_TARGETS := build clean test shell run index search benchmark encode prepare pack train
-WEB_FILES := web/package.json web/package-lock.json web/index.html web/tsconfig.json $(wildcard web/src/* web/public/*)
 PORT ?= 8080
-COMPOSE := docker compose -p music_search_cli
-RUN := $(COMPOSE) run --rm --user "$$(id -u):$$(id -g)"
-.PHONY: $(DEV_TARGETS) help serve web package download
+HOST_ONLY := image download package release e2e
+DEV_ONLY := build clean test benchmark prepare
 
+.PHONY: help serve $(HOST_ONLY) $(DEV_ONLY)
 help:
-	@echo "make [build|clean|test|shell|index|search|benchmark|encode|prepare|pack|train|web|serve|package|download]"
-	@echo "Pass tool options with ARGS='...' or run any command with make run CMD='...'."
-	@echo "Host targets: image, release, e2e (requires a running server)."
-
-web: web/dist/index.html
+	@echo "Run make <target> in the matching environment."
+	@echo "Host           $(HOST_ONLY)"
+	@echo "Dev Container  $(DEV_ONLY)"
+	@echo "Both           serve help"
 
 ifeq ($(MUSIC_SEARCH_DEV_CONTAINER),1)
-package download:
-	cmake -DACTION=$@ -P cmake/Data.cmake
+.DEFAULT_GOAL := build
+
+$(HOST_ONLY):
+	$(error Run 'make $@' on the host)
 
 build:
 	cmake --preset dev
-	cmake --build --preset dev $(BUILD_ARGS)
+	cmake --build --preset dev
 
 clean:
-	@test ! -f build/docker/build.ninja || cmake --build build/docker --target clean
+	@test ! -f build/docker/build.ninja || cmake --build --preset dev --target clean
 
 test: build
-	ctest --preset dev $(ARGS)
+	ctest --preset dev
 
-index: build
-	music_search build $(ARGS)
-
-search benchmark: build
-	music_search $@ $(ARGS)
+benchmark: build
+	music_search benchmark --output build/rankings.csv
 
 prepare:
-	cmake --preset dev -DMUSIC_SEARCH_PREPARE_SHS=ON
+	cmake --preset dev
 	cmake --build --preset dev --target music_search_prepare
 	music_search_prepare local/research/shs/corpus
 
-encode train pack: build
-	music_search_$@ $(ARGS)
+web/node_modules/.package-lock.json: web/package.json web/package-lock.json
+	cd web && npm ci --no-fund --no-audit
 
-web/dist/index.html: $(WEB_FILES)
-	cd web && npm ci --no-fund --no-audit && npm run build
+web/dist/index.html: web/node_modules/.package-lock.json web/index.html web/tsconfig.json $(wildcard web/src/* web/public/*)
+	cd web && npm run build
 
-serve: build web
-	music_search_server --host 0.0.0.0 $(ARGS)
-
-shell:
-	bash
-
-run:
-	$(or $(CMD),music_search --help)
+serve: build web/dist/index.html
+	music_search_server --host 0.0.0.0 --port $(PORT)
 
 else
-package download:
+$(DEV_ONLY):
+	$(error Run 'make $@' in the Dev Container)
+
+image:
+	docker compose build dev
+
+download package:
 	@docker run --rm --user "$$(id -u):$$(id -g)" -v "$$PWD:/workspace" \
 	  --entrypoint cmake music_search:dev -DACTION=$@ -P cmake/Data.cmake
 
-$(DEV_TARGETS):
-	@$(RUN) -e ARGS -e BUILD_ARGS -e CMD -e SPDLOG_LEVEL dev make $@
-
-web/dist/index.html: $(WEB_FILES)
-	@$(RUN) web sh -c 'npm ci --no-fund --no-audit && npm run build'
-
-serve: web
-	@$(RUN) -p "127.0.0.1:$(PORT):8080" -e ARGS -e BUILD_ARGS -e SPDLOG_LEVEL dev make serve
-
-.PHONY: image release e2e
-image:
-	docker compose build dev
+serve:
+	@docker compose run --rm --user "$$(id -u):$$(id -g)" -e HOME=/tmp -e SPDLOG_LEVEL \
+	  -p "127.0.0.1:$(PORT):8080" dev make serve
 
 release:
 	docker build $(if $(CUDA_ARCHITECTURES),--build-arg CUDA_ARCHITECTURES) -t music_search:local .
 
 e2e:
 	docker run --rm --init --ipc=host --network=host --user "$$(id -u):$$(id -g)" \
-	  -e HOME=/tmp -e BASE_URL=http://127.0.0.1:$(PORT) -v "$$PWD/web:/web" -w /web \
-	  mcr.microsoft.com/playwright:v1.56.1-noble sh -c 'npm ci --no-audit --no-fund && npm test'
+	  -e HOME=/tmp -e BASE_URL=http://127.0.0.1:$(PORT) -v "$$PWD/web:/web:ro" -w /web \
+	  mcr.microsoft.com/playwright:v1.56.1-noble npm test -- --output=/tmp/test-results
 endif

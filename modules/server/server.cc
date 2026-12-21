@@ -170,7 +170,7 @@ void Serve(Library& library, const std::string& host, int port, const fs::path& 
     return Action::Unhandled;
   });
   if (!fs::is_regular_file(web / "index.html") || !server.set_mount_point("/", web.string())) {
-    throw std::runtime_error("Missing frontend. Build it with make web.");
+    throw std::runtime_error("Missing frontend. Run make serve from the project root.");
   }
   server.set_exception_handler([](const Request&, Response& res, std::exception_ptr error) {
     try {

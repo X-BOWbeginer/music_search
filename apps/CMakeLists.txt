@@ -6,11 +6,9 @@ target_link_libraries(music_search PRIVATE CLI11::CLI11 spdlog::spdlog music_sea
 add_executable(music_search_encode encode.cc)
 target_link_libraries(music_search_encode PRIVATE CLI11::CLI11 spdlog::spdlog music_search_evaluation)
 
-if(MUSIC_SEARCH_PREPARE_SHS)
-  add_executable(music_search_prepare prepare.cc)
-  target_link_libraries(music_search_prepare PRIVATE music_search_audio music_search_database
-    music_search_io music_search_training spdlog::spdlog)
-endif()
+add_executable(music_search_prepare EXCLUDE_FROM_ALL prepare.cc)
+target_link_libraries(music_search_prepare PRIVATE music_search_audio music_search_database
+  music_search_io music_search_training spdlog::spdlog)
 
 add_executable(music_search_pack pack.cc)
 target_link_libraries(music_search_pack PRIVATE CLI11::CLI11 spdlog::spdlog music_search_training)

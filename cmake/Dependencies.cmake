@@ -31,5 +31,3 @@ endif()
 include("${CMAKE_CURRENT_LIST_DIR}/OnnxRuntime.cmake")
 
 include("${CMAKE_CURRENT_LIST_DIR}/Server.cmake")
-
-option(MUSIC_SEARCH_PREPARE_SHS "Build the offline SHS audio importer" OFF)

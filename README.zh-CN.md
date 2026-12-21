@@ -83,35 +83,33 @@ make serve
 
 #### 容器内的常用命令
 
-在开发容器的 `/workspace` 目录执行以下命令。[Makefile](Makefile) 会直接在当前容器内运行它们。
+在开发容器的 `/workspace` 中运行以下命令。直接运行 `make` 即可编译，`make help` 列出[各环境可用的命令](Makefile)。
 
 | 命令 | 用途 |
 |---|---|
-| `make` 或 `make build` | 配置项目，增量编译 C++ 和 CUDA 代码。 |
-| `make test` | 编译并运行 CTest。用 `make test ARGS='-R help'` 可以只运行命令行工具的帮助测试。 |
+| `make build` | 用 [CMake 开发预设](CMakePresets.json) 增量编译 C++ 和 CUDA 代码，输出到 `build/docker/`。 |
 | `make clean` | 清理编译产物，保留已下载的依赖和数据。 |
-| `make web` | 构建静态网页，输出到 `web/dist/`。 |
-| `make serve` | 构建前后端，在 8080 端口启动服务。 |
-| `make download` | 从 Google Drive 重新下载并覆盖安装数据包。 |
-| `make package` | 将两个模型、Covers80 索引与 160 条 MP3 打包到 `build/data.zip`。 |
+| `make test` | 编译并运行 CTest。 |
+| `make serve` | 构建前后端并启动服务，默认端口为 8080。 |
+| `make benchmark` | 运行 [Covers80 评测](#4-运行-covers80-基准测试)，将逐条排名写入 `build/rankings.csv`。 |
+| `make prepare` | 按需编译 SHS 导入工具并提取[训练特征](#5-重新训练-dense-度量)。 |
 
-测试套件使用 GPU。依赖编码器或示例曲库的测试会在相应文件就绪时运行。[CMake 开发预设](CMakePresets.json) 会针对容器可见的 GPU 编译，保留调试符号，并将编译产物写入独立目录 `build/docker/`。更换 GPU 架构后，运行 `make build BUILD_ARGS=--clean-first` 重新编译 CUDA 内核。
+在容器里运行 `nvidia-smi` 可以检查可用显卡。测试套件会使用 GPU，依赖模型或曲库的测试需要安装数据包。编译后可以用 `ctest --preset dev -R help` 单独检查命令行帮助。
 
-#### 宿主机上的开发命令
+#### 宿主机上的命令
 
-以下命令在 Linux 或 WSL 2 终端的项目根目录执行。
+在 Linux 或 WSL 2 终端的项目根目录运行以下命令。直接运行 `make` 或 `make help` 会显示命令列表。
 
 | 命令 | 用途 |
 |---|---|
-| `make image` | 工具链更新后重新构建开发镜像。 |
-| `make run CMD=nvidia-smi` | 检查 Docker 可用的 GPU。 |
-| `make shell` | 打开临时 GPU 容器的 Bash 终端，输入 `exit` 退出。 |
-| `make e2e` | 对已启动的网页服务运行[浏览器测试](web/tests)。 |
-| `make release` | 需要发布时构建[部署镜像](#3-构建部署镜像)。 |
+| `make image` | 构建开发镜像。 |
+| `make download` | 下载并解压模型和示例曲库，覆盖同名文件。也可[手动下载](#首次使用)。 |
+| `make serve` | 启动容器并在本机提供网页服务，可用 `PORT=8081` 修改宿主机端口。 |
+| `make e2e` | 用 Playwright 对已启动的应用运行[浏览器测试](web/tests)。 |
+| `make package` | 将模型、索引和 160 条 MP3 打包为 `build/data.zip`。 |
+| `make release` | 构建[部署镜像](#3-构建部署镜像)。 |
 
-运行端到端测试时，在宿主机的一个终端运行 `make serve`，另一个终端运行 `make e2e`。两条命令的 `PORT` 需保持一致。Playwright 会在独立容器里发起真实搜索，曲库中需要有可播放的录音。
-
-宿主机上的 [Makefile](Makefile) 也可以将 `make test` 等开发命令转交给[临时 Compose 容器](https://docs.docker.com/reference/cli/docker/compose/run/)，容器使用当前 Linux 用户和用户组的 ID。传入文件时，请使用相对于项目根目录的路径。
+运行端到端测试时，在宿主机的一个终端运行 `make serve`，另一个终端运行 `make e2e`。两条命令的 `PORT` 需保持一致。测试会在独立容器里发起真实搜索，曲库中需要有可播放的录音。
 
 #### 数据目录
 
@@ -140,17 +138,17 @@ data/
 
 #### 命令行检索
 
-在开发容器中运行下面的命令，用数据包中的一条 MP3 查询初始 Covers80 数据库。
+开发容器已将 `build/docker/` 加入 `PATH`。在 `/workspace` 下可直接调用命令行工具。修改 C++ 或 CUDA 代码后，先运行 `make build`。下面用数据包中的一条 MP3 查询初始 Covers80 数据库。
 
 ```bash
-make search ARGS='data/covers80/audio/A_Whiter_Shade_Of_Pale/annie_lennox+Medusa+03-A_Whiter_Shade_Of_Pale.mp3 --start 2.38 --top 10'
+music_search search data/covers80/audio/A_Whiter_Shade_Of_Pale/annie_lennox+Medusa+03-A_Whiter_Shade_Of_Pale.mp3 --start 2.38 --top 10
 ```
 
-如果要用自己的录音查询，将至少五秒的音频保存为 `local/query.wav`，运行 `make search ARGS='local/query.wav --top 10'`。要搜索包含新增和编辑记录的曲库，请使用网页。
+如果要用自己的录音查询，将至少五秒的音频保存为 `local/query.wav`，运行 `music_search search local/query.wav --top 10`。要搜索包含新增和编辑记录的曲库，请使用网页。
 
 每条结果包含排名、录音 ID、相似度分数、建议播放的起止时间（秒）和录音名称。程序从 `--start` 指定的位置读取五秒音频。可以在一条命令里传入多个查询文件，共用同一份模型和索引。如果索引中包含查询所用的原始录音，搜索结果也可能返回它。
 
-`index`、`search`、`benchmark`、`encode` 和 `train` 都会先编译所需工具。用 `ARGS` 传递参数。路径中有空格时可写成 `make search ARGS='"local/my query.wav" --top 5'`。
+用 `music_search search --help` 查看选项。路径中有空格时，请用引号括起来，例如 `music_search search "local/my query.wav" --top 5`。
 
 #### 本地 HTTP API
 
@@ -160,7 +158,7 @@ make search ARGS='data/covers80/audio/A_Whiter_Shade_Of_Pale/annie_lennox+Medusa
 
 不同型号的受支持 GPU 可以共用同一份 `mert-l9-pool5.onnx`。文件使用标准 ONNX 格式（opset 17）保存模型的计算图和权重。[ONNX Runtime](https://onnxruntime.ai/docs/execution-providers/) 会根据可用硬件选择各个算子的实现。
 
-当前搜索程序需要 NVIDIA GPU。[音频编码器](modules/audio/encoder.cc) 使用 [CUDA 执行提供程序](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html)，[DTW 检索](modules/cuda)也使用 CUDA 内核。更换 GPU 架构时，保留原来的模型文件即可。部署时选用覆盖目标 GPU 架构的镜像，开发时可在新机器上运行 `make build BUILD_ARGS=--clean-first` 重新编译。
+当前搜索程序需要 NVIDIA GPU。[音频编码器](modules/audio/encoder.cc) 使用 [CUDA 执行提供程序](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html)，[DTW 检索](modules/cuda)也使用 CUDA 内核。更换 GPU 架构时，保留原来的模型文件即可。部署时选用覆盖目标 GPU 架构的镜像，开发时可在新机器上运行 `make clean && make build` 重新编译。
 
 #### 编码器格式
 
@@ -187,10 +185,10 @@ docker run --rm --gpus all --user "$(id -u):$(id -g)" \
 在**开发容器**中运行基准测试。数据包已经包含完整索引与 MP3。[录音清单](assets/covers80.csv)指定 160 条录音，[查询清单](assets/queries.csv)指定五秒片段的位置。安装后只需执行一条命令。
 
 ```bash
-make benchmark ARGS='--output build/rankings.csv'
+make benchmark
 ```
 
-若要重新建库，运行 `make encode` 将特征缓存到 `local/research/covers80/features/`，再用 `make index` 生成 `local/research/covers80/music.duckdb`。通过 `make benchmark ARGS='--database local/research/covers80/music.duckdb'` 评测新库。
+`make benchmark` 会显示汇总指标并覆盖 `build/rankings.csv`。若要重新建库，先用 `music_search_encode` 将特征写入 `local/research/covers80/features/`，再用 `music_search build` 生成 `local/research/covers80/music.duckdb`。用 `music_search benchmark --database local/research/covers80/music.duckdb` 评测新库。
 
 每条查询搜索 80 条候选录音。在 1,600 条查询中，正确版本有 **927 次**排在首位，**1,197 次**进入前十。详见[评测结果](results/pool5_int4/README.md)和[逐条排名与试听区间](results/pool5_int4/rankings.csv)。
 
@@ -200,21 +198,21 @@ make benchmark ARGS='--output build/rankings.csv'
 
 ```bash
 make prepare
-make pack ARGS='--discard-intermediate'
-make train ARGS='local/research/shs/refit.npz 7 42'
+music_search_pack --discard-intermediate
+music_search_train local/research/shs/refit.npz 7 42
 ```
 
 以下命令在独立的实验数据库上评测新权重。
 
 ```bash
-make encode
-make index ARGS='--method local/research/shs/refit.npz --database local/research/covers80/refit.duckdb'
-make benchmark ARGS='--database local/research/covers80/refit.duckdb --output build/refit.csv'
+music_search_encode
+music_search build --method local/research/shs/refit.npz --database local/research/covers80/refit.duckdb
+music_search benchmark --database local/research/covers80/refit.duckdb --output build/refit.csv
 ```
 
-- `make prepare` 从 Parquet 文件中读取并解码 M4A，将临时 FP16 特征保存到 `local/research/shs/pool5/`。
-- `make pack` 重新估计各维均值和标准差，将训练输入压缩到 `local/research/shs/int4/`。可选参数 `--discard-intermediate` 会逐个验证 INT4 文件，再移除对应的临时 FP16 特征，保留源音频。
-- `make train` 从单位矩阵开始训练，保留已有权重文件。网页继续使用 `data/models/pool5_int4.npz`。
+- `make prepare` 编译导入工具，从 Parquet 文件中读取并解码 M4A，将临时 FP16 特征保存到 `local/research/shs/pool5/`。
+- `music_search_pack` 重新估计各维均值和标准差，将训练输入压缩到 `local/research/shs/int4/`。可选参数 `--discard-intermediate` 会逐个验证 INT4 文件，再移除对应的临时 FP16 特征，保留源音频。
+- `music_search_train` 从单位矩阵开始训练，保留已有权重文件。网页继续使用 `data/models/pool5_int4.npz`。
 
 ### 第三方依赖
 
