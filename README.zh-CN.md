@@ -166,7 +166,7 @@ ONNX 编码器包含 [Li 等人发布的 MERT-v1-330M](https://huggingface.co/m-
 
 ### 3. 构建部署镜像
 
-需要发布时，在**宿主机**上执行下面的命令。[部署镜像](Dockerfile)包含可执行文件、运行库、清单和网页。将 `data/` 只读挂载，给 `local/library/` 保留写权限。先停掉使用同一工作目录的其他服务。
+需要发布时，在**宿主机**上执行下面的命令。[部署镜像](Dockerfile)包含 `music_search_server`、`music_search`、运行库、Covers80 清单和网页。将 `data/` 只读挂载，给 `local/library/` 保留写权限。先停掉使用同一工作目录的其他服务。
 
 ```bash
 make release

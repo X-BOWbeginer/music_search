@@ -25,7 +25,9 @@ clean:
 test: build
 	ctest --preset dev
 
-benchmark: build
+benchmark:
+	cmake --preset dev
+	cmake --build --preset dev --target music_search
 	music_search benchmark --output build/rankings.csv
 
 prepare:
@@ -39,7 +41,9 @@ web/node_modules/.package-lock.json: web/package.json web/package-lock.json
 web/dist/index.html: web/node_modules/.package-lock.json web/index.html web/tsconfig.json $(wildcard web/src/* web/public/*)
 	cd web && npm run build
 
-serve: build web/dist/index.html
+serve: web/dist/index.html
+	cmake --preset dev
+	cmake --build --preset dev --target music_search_server
 	music_search_server --host 0.0.0.0 --port $(PORT)
 
 else

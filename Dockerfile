@@ -1,4 +1,4 @@
-# Match the encoder used for the archived MP3 benchmark.
+# Match the cuDNN version used for the published encoder.
 ARG CUDNN_VERSION=9.7.1.26-1
 
 FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS node
@@ -44,7 +44,7 @@ RUN --mount=type=cache,id=music_search_deps,target=/build/_deps,sharing=locked \
     cmake -S . -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_TESTING=OFF \
     -DCMAKE_CUDA_ARCHITECTURES="${CUDA_ARCHITECTURES}" -DCMAKE_SKIP_RPATH=ON \
-    && cmake --build /build --parallel 4 \
+    && cmake --build /build --parallel 4 --target music_search_server music_search \
     && cp -a /build/_deps/onnxruntime-src/lib /opt/onnxruntime \
     && cp /build/_deps/duckdb-src/libduckdb.so /opt/libduckdb.so
 
@@ -56,7 +56,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /opt/onnxruntime/ /usr/local/lib/
 COPY --from=build /opt/libduckdb.so /usr/local/lib/
-COPY --from=build /build/music_search_server /build/music_search /build/music_search_encode /build/music_search_train /usr/local/bin/
+COPY --from=build /build/music_search_server /build/music_search /usr/local/bin/
 # Verify the provider again with only the runtime libraries installed.
 RUN ldconfig && music_search --help && music_search_server --help \
     && ldd /usr/local/lib/libonnxruntime_providers_cuda.so > /tmp/onnx-libs \
@@ -64,7 +64,7 @@ RUN ldconfig && music_search --help && music_search_server --help \
 WORKDIR /app
 COPY --from=frontend /web/dist web/dist
 EXPOSE 8080
-COPY assets assets
+COPY assets/covers80.csv assets/queries.csv assets/
 USER ubuntu
 ENTRYPOINT ["/opt/nvidia/nvidia_entrypoint.sh", "music_search"]
 CMD ["--help"]

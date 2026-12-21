@@ -90,7 +90,7 @@ Run these commands in `/workspace`. Plain `make` builds the project. Run `make h
 | `make build` | Incrementally compile C++ and CUDA into `build/docker/` with the [dev preset](CMakePresets.json). |
 | `make clean` | Clean compiled targets while keeping downloaded dependencies and data. |
 | `make test` | Build the project and run CTest. |
-| `make serve` | Build the web client and server, then start the app on port 8080 by default. |
+| `make serve` | Build only the web client and server, then start the app on port 8080 by default. |
 | `make benchmark` | Run the [Covers80 benchmark](#4-run-the-covers80-benchmark) and write per-query rankings to `build/rankings.csv`. |
 | `make prepare` | Build the optional SHS importer and extract [training features](#5-refit-the-dense-metric). |
 
@@ -195,7 +195,7 @@ The ONNX encoder contains the first nine transformer layers of [MERT-v1-330M by 
 
 ### 3. Build a deployment image
 
-Run these commands **on the host** when preparing a release. The [deployment image](Dockerfile) contains the executables, runtime libraries, catalog and web client. Mount `data/` read-only and give the server write access to `local/library/`. Stop any other server using that working directory first.
+Run these commands **on the host** when preparing a release. The [deployment image](Dockerfile) contains `music_search_server`, the `music_search` CLI, runtime libraries, the two Covers80 manifests and the web client. Use the Dev Container for feature extraction and training. Mount `data/` read-only and give the server write access to `local/library/`. Stop any other server using that working directory first.
 
 ```bash
 make release

@@ -4,7 +4,8 @@
 !modules/**
 modules/**/*_test.cc
 !apps/**
-!assets/**
+!assets/covers80.csv
+!assets/queries.csv
 
 !web/package.json
 !web/package-lock.json
