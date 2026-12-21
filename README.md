@@ -6,31 +6,27 @@ Music Search uses five seconds of audio to retrieve other performances of the sa
 
 ## Project report
 
-**English course submission** · [PDF](output/pdf/final_report.pdf) · [Markdown](FINAL_REPORT.md)
+**English course submission** · [Earlier PDF](output/pdf/final_report.pdf) · [Markdown](FINAL_REPORT.md)
 
-**简体中文** · [PDF](output/pdf/final_report.zh-CN.pdf) · [Markdown](FINAL_REPORT.zh-CN.md)
+**简体中文** · [Earlier PDF](output/pdf/final_report.zh-CN.pdf) · [Markdown](FINAL_REPORT.zh-CN.md)
 
 The report explains the design, experiments, results and limitations. This guide covers setup and use.
 
 ## Start with the prepared library
 
-On a GPU-enabled Linux or WSL 2 machine with Docker Compose and GNU Make, place these two files in a clone of this repository.
+The Pooling 5 branch uses a new encoder graph, a full-subset Dense checkpoint and an INT4 DuckDB library. Use an independent data directory for this version. The old 25-frame databases and their working copies are incompatible.
 
-| File | Location |
-|---|---|
-| Prebuilt Covers80 library, 160 recordings and 200,163 frames (678.5 MiB) | `data/music.duckdb` |
-| [MERT L9 encoder from Google Drive](https://drive.google.com/file/d/1vzcyFxUnKU82LvzA71A2mP722p-BWdSn/view?usp=drive_link) | `data/onnx/mert-l9.onnx` |
-
-The library is distributed separately. The matching Dense checkpoint is included in `models/rank_filtered.npz`. The prebuilt database already contains the gallery. Start directly from the project root.
+1. Download the [original MERT L9 export](https://drive.google.com/file/d/1vzcyFxUnKU82LvzA71A2mP722p-BWdSn/view?usp=drive_link) to `data/onnx/mert-l9.onnx`.
+2. Use the included [Dense checkpoint](models/pool5_int4.npz). If you have the matching Pooling 5 seed, put it at `data/music.duckdb`. Otherwise build a [custom library](#2-search-your-own-music) or [rebuild Covers80](#4-run-the-covers80-benchmark).
+3. Run these commands from the repository root in Linux or WSL 2.
 
 ```bash
 make image
+make encoder
 make serve
 ```
 
-Open [http://localhost:8080](http://localhost:8080). Record a phrase or choose an audio file. Search, ranking and match times work with just the two downloads. For playback and library queries, mount the original Covers80 MP3 directory at `data/audio/coversongs/covers32k/` or supply `--audio-root` before the first launch. The database contains embeddings and metadata only. The server initializes a [persistent working library](#library-management) under `data/library/` on the first launch. The optional custom library workflow is in [section 2](#2-search-your-own-music).
-
-For the prepared library, the SHA-256 checksum is `85021a082a8eb3c4329d46ccc3ffb618275b878b84adad9e61d4ccba63b82c67`. This identifies the distributed file. Fresh builds can differ at the file level.
+Open [localhost:8080](http://localhost:8080). The seed holds metadata and vectors. To enable playback, supply the original Covers80 MP3s at `data/audio/coversongs/covers32k/` before starting the service. The first launch creates a [persistent working library](#library-management) in `data/library/`.
 
 ## 1. Develop in Docker
 
@@ -84,7 +80,7 @@ mkdir -p data/onnx data/music
 
 Save the download as `data/onnx/mert-l9.onnx`. Put one or more recordings in `data/music/` and a separate query in `data/query.wav`. For a quick test, you can use a recording from the music folder as the query. Use MP3, WAV, FLAC or Ogg files with at least five seconds of audio each.
 
-The repository includes the [learned retrieval weights](models/rank_filtered.npz). Build a local index once for your collection. Repeat the search command for each query. Rebuild the index when you change the collection or the retrieval weights.
+Run `make encoder` to derive `data/onnx/mert-l9-pool5.onnx` from the original export. The repository includes the [learned retrieval weights](models/pool5_int4.npz). Build a local index once for your collection. Repeat the search command for each query. Rebuild the index when you change the collection or the retrieval weights.
 
 ```bash
 make index ARGS='--folder data/music --database data/native/mine.duckdb'
@@ -142,7 +138,7 @@ Only new recordings go through MERT. The importer skips byte-identical files, re
 
 #### Maintaining a CLI seed
 
-The CLI manages the source index separately. To update a custom seed from its folder, stop the server and run the original `make index` command. The [database layer](modules/database) tracks hashes, works, recordings and one `FLOAT[1024]` vector per frame. Unchanged recordings reuse their embeddings. A recording ID stays stable while its relative path stays the same.
+The CLI manages the source index separately. To update a custom seed from its folder, stop the server and run the original `make index` command. The [database layer](modules/database) tracks hashes, works, recordings and one BLOB per recording with 544 bytes per frame. Unchanged recordings reuse their embeddings. A recording ID stays stable while its relative path stays the same.
 
 Use `make index ARGS='--folder data/music --database data/native/mine.duckdb --prune'` to remove missing entries from the seed after intentionally removing or renaming source files. CLI builds require a nonempty folder and roll back on failure. Use a new database path after changing the model, metric or source root. To use a rebuilt seed in the browser, choose a fresh working directory or reset after backing up your changes.
 
@@ -176,13 +172,13 @@ This is a local application. It has no accounts or access control. Only mount tr
 
 ### GPU compatibility
 
-Use the same `mert-l9.onnx` across supported GPUs. The file contains the model graph and weights in standard ONNX format (opset 17). [ONNX Runtime](https://onnxruntime.ai/docs/execution-providers/) selects the implementation of each operation for the available hardware.
+Use the same `mert-l9-pool5.onnx` across supported GPUs. The file contains the model graph and weights in standard ONNX format (opset 17). [ONNX Runtime](https://onnxruntime.ai/docs/execution-providers/) selects the implementation of each operation for the available hardware.
 
 The current search application requires an NVIDIA GPU. The [encoder](modules/audio/encoder.cc) uses the [CUDA execution provider](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html), and the [DTW search](modules/cuda) uses CUDA kernels. When switching GPU architectures, keep the model file. Use a deployment image that supports the target GPU or rebuild the development binaries with `make build BUILD_ARGS=--clean-first` on the new machine.
 
 ### Encoder format and integrity
 
-This project exports the first nine transformer layers of [MERT-v1-330M by Li et al.](https://huggingface.co/m-a-p/MERT-v1-330M) to ONNX and averages groups of 15 frames. The export retains the [CC BY-NC 4.0 license](https://creativecommons.org/licenses/by-nc/4.0/). A compatible replacement passed with `--model FILE` must accept `audio` of shape `[1, 120080]` at 24 kHz and return `frames` of shape `[1, 25, 1024]`.
+This project exports the first nine transformer layers of [MERT-v1-330M by Li et al.](https://huggingface.co/m-a-p/MERT-v1-330M) to ONNX. The export retains the [CC BY-NC 4.0 license](https://creativecommons.org/licenses/by-nc/4.0/). The [conversion tool](tools/pool5.mjs) changes the final grouping from 15 to 5 and preserves the pretrained weights. The input is 24 kHz `audio` of shape `[1, 120080]`. The output `frames` has shape `[1, 75, 1024]`. The application checks the encoder and checkpoint hashes against the seed.
 
 You can check the downloaded file against the SHA-256 digest of the original export.
 
@@ -220,69 +216,32 @@ The deployment build targets multiple GPU architectures because the image builde
 
 ## 4. Run the Covers80 benchmark
 
-The remaining examples use the [project manifests](assets) and require additional local data beyond the encoder download.
-
-| Task | Additional files |
-|---|---|
-| Search the prepared Covers80 collection | `data/music.duckdb` and a query recording |
-| Build the original Covers80 index and run the benchmark | Cached features in `data/covers/` |
-| Regenerate Covers80 features | Recordings in `data/audio/coversongs/covers32k/` |
-| Refit the Dense metric | SHS features in `data/shs/l9/` |
-
-If you have the prepared Covers80 index and the corresponding MP3, try this search.
-
-```bash
-sample="data/audio/coversongs/covers32k/A_Whiter_Shade_Of_Pale/annie_lennox+Medusa+03-A_Whiter_Shade_Of_Pale.mp3"
-make search ARGS="$sample --start 2.3805625 --top 5"
-```
-
-The first hit should be `00_1` at 2.4 to 7.4 seconds. This checks whether the system can find the source recording.
-
-### Run the benchmark
-
-The benchmark searches the opposite recording set for each query. With the default index and original feature cache, expect 1,600 queries and 789 first-place hits. The [benchmark protocol](docs/benchmark.md) explains the galleries and metrics.
-
-Use the original features in `data/covers/`. Skip the first command if you already have the matching `data/music.duckdb`. The custom music index from section 2 has a different gallery.
-
-```bash
-make index
-make benchmark ARGS='--output build/docker/filtered.csv'
-make index ARGS='--method rank_all'
-make benchmark ARGS='--database data/native/rank_all.duckdb --output build/docker/all.csv'
-```
-
-The default model is `rank_filtered`. The default library is `data/music.duckdb`. Other named methods write `data/native/METHOD.duckdb`. For other models, pass the matching `--database` when searching or benchmarking. Other available methods are `frozen`, `frozen_all`, `C-L9`, `triplet`, `contrastive`, `residual` and `full_shs`.
-
-To check the deployment image against the same default index and cached features, mount the data read-only.
-
-```bash
-docker run --rm --gpus all --user "$(id -u):$(id -g)" \
-  -v "$PWD/data:/app/data:ro" music_search:local benchmark
-```
-
-### Regenerate features from MP3s
+Place the original 160 MP3s under `data/audio/coversongs/covers32k/`. The [catalog](assets/covers80.csv) and [five-second crops](assets/queries.csv) fix the evaluation. Use a fresh working directory and the checkpoint supplied in this branch.
 
 ```bash
 make encode
-make index ARGS='--features data/native/features --database data/native/onnx.duckdb'
-make benchmark ARGS='--features data/native/features --database data/native/onnx.duckdb --output build/docker/reencoded.csv'
+make index
+make benchmark ARGS='--output build/rankings.csv'
 ```
 
-The encoder resumes compatible files in `data/native/features/`. Keep this directory separate from the historical `data/covers/` cache, which stores a different query grid. Use a fresh directory after changing inputs or models. Use the same feature directory to build and evaluate the index.
-
-Both images pin cuDNN to `9.7.1.26-1` to reproduce the [archived MP3 run](results/native/raw.csv). When upgrading the encoder libraries, compare predictions from freshly encoded MP3s as well as the cached benchmark. The cached benchmark skips the encoder.
+The encoder writes temporary unprojected features to `data/native/features/`. Building creates `data/music.duckdb`. With the seed and MP3s present, run just the last command. It reads the original MP3s directly. Pass `--features data/native/features` to use the cached queries instead. The benchmark ranks the opposite 80 recordings for each of 1,600 queries. The [measured run](results/pool5_int4/README.md) ranked 920 queries first and placed 1,199 in the top ten. The [reference predictions](results/pool5_int4/rankings.csv) include ranks and playback intervals. The service only needs the seed database, model files and optional playback audio.
 
 ## 5. Refit the Dense metric
 
-Choose `filtered` or `all` from the [SHS split](assets/shs_split.csv), a new output filename, the number of epochs and a seed. Training refuses to overwrite an existing checkpoint.
+Place the 52 original SHS Parquet shards in `data/shs/corpus/` under a fresh checkout. The [manifest](assets/shs_split.csv) supplies identifiers and work membership. The run uses all 2,400 eligible recordings, including works whose titles may overlap Covers80. The frozen MERT export is the only initial model. The loader ignores archived checkpoints.
 
 ```bash
-make train ARGS='filtered data/native/new.npz 7 42'
-make index ARGS='--method data/native/new.npz --database data/native/new.duckdb'
-make benchmark ARGS='--database data/native/new.duckdb --output build/docker/new.csv'
+make prepare
+make pack ARGS='--discard-intermediate'
+make train ARGS='data/native/refit.npz 7 42'
+make encode
+make index ARGS='--method data/native/refit.npz --database data/native/refit.duckdb'
+make benchmark ARGS='--database data/native/refit.duckdb --output build/refit.csv'
 ```
 
-Use the published checkpoints to reproduce the report tables. Fresh fits can differ because the training batches depend on the sampler. See the [C++ evaluation](results/native/README.md) for the results.
+- `make prepare` enables [FFmpeg](cmake/ShsAudio.cmake) only for the offline importer. CMake FetchContent pins the source and verifies its digest. The importer decodes M4A from Parquet and saves temporary FP16 frames under `data/shs/pool5/`.
+- `make pack` fits per-coordinate statistics on the full SHS subset and writes normalized INT4 inputs under `data/shs/int4/`. The optional flag removes each intermediate only after verifying its packed copy. The source audio stays intact.
+- `make train` starts Dense from the identity matrix. It refuses to overwrite an existing checkpoint. The server uses `models/pool5_int4.npz` by default. To serve a new fit, run `make serve ARGS='--database data/native/refit.duckdb'`.
 
 ## Source map
 

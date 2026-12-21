@@ -56,6 +56,6 @@ $window(5)
 $window(6)
 $window(7)
 
-<color:#5AADA4>■</color> <color:#173751>Five-second context</color>        <color:#E68035>■</color> <color:#173751>Same 200 ms frame in every window</color>
+<color:#5AADA4>■</color> <color:#173751>Five-second context</color>        <color:#E68035>■</color> <color:#173751>Same time interval (3 frames)</color>
 endlegend
 @enduml

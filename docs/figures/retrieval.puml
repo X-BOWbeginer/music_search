@@ -19,13 +19,13 @@ skinparam dpi 180
 rectangle "<color:#096760><b>OFFLINE    /    Recording</b></color>\n5 s windows starting every 1 s" as Record #E4F5F1;line:31958B
 rectangle "<color:#3F55A2><b>ONLINE    /    Listener</b></color>\nOne 5 s audio query" as Query #EEF1FF;line:7587CB
 
-rectangle "<b>MERT layer 9</b>\n25 frames per window\nZ-score and L2 normalization" as EncodeTrack
-rectangle "<b>MERT layer 9</b>\n25 frames for the query\nZ-score and L2 normalization" as EncodeQuery
+rectangle "<b>MERT layer 9</b>\n75 frames per window\nZ-score and L2 normalization" as EncodeTrack
+rectangle "<b>MERT layer 9</b>\n75 frames for the query\nZ-score and L2 normalization" as EncodeQuery
 
-rectangle "<b>Combine overlapping windows</b>\nAverage at each timestamp and normalize\nStore one sequence per recording" as Store #E4F5F1;line:31958B
-rectangle "<b>Keep all 25 frames in order</b>\nEach frame represents 200 ms\nof the listener’s performance" as Sequence #EEF1FF;line:7587CB
+rectangle "<b>Combine overlapping windows</b>\nAverage at each timestamp and normalize\nApply Dense, normalize and pack as INT4" as Store #E4F5F1;line:31958B
+rectangle "<b>Keep all 75 frames in order</b>\nApply Dense, normalize and pack as INT4" as Sequence #EEF1FF;line:7587CB
 
-rectangle "<b>Subsequence DTW</b>\nAlign the full query to a passage in each recording" as Align #173751;line:173751;text:FFFFFF
+rectangle "<b>Subsequence DTW</b>\nUnpack, score the frames and align each recording" as Align #173751;line:173751;text:FFFFFF
 rectangle "<b>Ranked songs and playback intervals</b>\nEach alignment gives a score, a start time and an end time" as Results #FFF2E3;line:CD8040
 
 Record -down-> EncodeTrack

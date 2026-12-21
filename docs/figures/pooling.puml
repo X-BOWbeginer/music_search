@@ -16,16 +16,16 @@ skinparam padding 8
 skinparam dpi 180
 
 rectangle "<b>Global mean</b>\nOne vector for the whole 5 s clip" as Global #EEF1FF;line:7587CB
-rectangle "<b>Steps 1–15</b>\n0.0–0.2 s" as A
-rectangle "<b>Steps 16–30</b>\n0.2–0.4 s" as B
-rectangle "<b>Steps 31–45</b>\n0.4–0.6 s" as C
+rectangle "<b>Steps 1–5</b>\n0–67 ms" as A
+rectangle "<b>Steps 6–10</b>\n67–133 ms" as B
+rectangle "<b>Steps 11–15</b>\n133–200 ms" as C
 rectangle "<size:24><b>···</b></size>" as D #FFFFFF;line:FFFFFF
-rectangle "<b>Steps 361–375</b>\n4.8–5.0 s" as E
+rectangle "<b>Steps 371–375</b>\n4933–5000 ms" as E
 rectangle "<b>Frame 1</b>" as F1 #E4F5F1;line:31958B
 rectangle "<b>Frame 2</b>" as F2 #E4F5F1;line:31958B
 rectangle "<b>Frame 3</b>" as F3 #E4F5F1;line:31958B
 rectangle "<size:24><b>···</b></size>" as F4 #FFFFFF;line:FFFFFF
-rectangle "<b>Frame 25</b>" as F5 #E4F5F1;line:31958B
+rectangle "<b>Frame 75</b>" as F5 #E4F5F1;line:31958B
 
 Global <-[#6578BC]- A
 Global <-[#6578BC]- B

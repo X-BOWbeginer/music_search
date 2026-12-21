@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 595" width="820" height="595" font-family="Microsoft YaHei, Noto Sans CJK SC, PingFang SC, Arial, sans-serif">
 <title>局部时间对齐示例</title>
 <rect x="0.00" y="0.00" width="820.00" height="595.00" rx="0" fill="#FFFFFF"/>
-<text x="430.00" y="25.00" font-size="22" text-anchor="middle" font-weight="700" fill="#173751">曲库帧编号</text>
-<text x="31.00" y="60.00" font-size="18" text-anchor="middle" font-weight="700" fill="#496279">查询帧</text>
+<text x="430.00" y="25.00" font-size="22" text-anchor="middle" font-weight="700" fill="#173751">曲库时间格</text>
+<text x="31.00" y="60.00" font-size="18" text-anchor="middle" font-weight="700" fill="#496279">查询格</text>
 <text x="151.00" y="60.00" font-size="18" text-anchor="middle" font-weight="700" fill="#C45A14">30</text>
 <text x="271.00" y="60.00" font-size="18" text-anchor="middle" font-weight="700" fill="#496279">35</text>
 <text x="391.00" y="60.00" font-size="18" text-anchor="middle" font-weight="700" fill="#496279">40</text>
@@ -796,5 +796,5 @@
 <text x="339.00" y="558.00" font-size="18" text-anchor="start" font-weight="400" fill="#173751">匀速路径的差异处</text>
 <rect x="584.00" y="543.00" width="16.00" height="16.00" rx="2" fill="#E68035"/>
 <text x="608.00" y="558.00" font-size="18" text-anchor="start" font-weight="400" fill="#173751">首尾匹配点</text>
-<text x="410.00" y="589.00" font-size="17" text-anchor="middle" font-weight="400" fill="#496279">每个格子对应两个 200 毫秒帧之间的一次比较</text>
+<text x="410.00" y="589.00" font-size="17" text-anchor="middle" font-weight="400" fill="#496279">横纵轴各以三帧为一格，展示对齐路径</text>
 </svg>

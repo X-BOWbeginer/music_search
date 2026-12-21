@@ -1,5 +1,7 @@
 # SHS training and Covers80 evaluation
 
+This document describes the earlier 25-frame experiments. For the 75-frame INT4 model, see the [current benchmark](../results/pool5_int4/README.md).
+
 ## Primary question
 
 Can a learned similarity function rank an alternate performance above unrelated recordings more often than C-L9? Each query in the primary benchmark lasts exactly five seconds. A matched comparison changes only the transformation applied to the query and the fused reference frames. The MERT encoder stays frozen and all MERT variants use the same subsequence DTW scoring rule. A separate [CoverHunter comparison](#coverhunter-comparison) evaluates complete retrieval systems.

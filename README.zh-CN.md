@@ -4,13 +4,13 @@
 
 给出一段五秒的录音，系统会按相似度列出曲库中的候选录音，并标出每条录音里最匹配的播放区间。项目使用 C++17 编写，通过 Docker 在 Linux 或 WSL 2 上编译和运行。
 
-**简体中文报告** · [PDF](output/pdf/final_report.zh-CN.pdf) · [Markdown](FINAL_REPORT.zh-CN.md)
+**简体中文报告** · [旧版 PDF](output/pdf/final_report.zh-CN.pdf) · [Markdown](FINAL_REPORT.zh-CN.md)
 
-**英文提交版** · [PDF](output/pdf/final_report.pdf) · [Markdown](FINAL_REPORT.md)
+**英文提交版** · [旧版 PDF](output/pdf/final_report.pdf) · [Markdown](FINAL_REPORT.md)
 
 报告介绍方法设计、实验结果和局限性。本指南介绍如何搭建环境和使用程序。如果只想搜索自己的曲库，完成第 1、2 节即可。
 
-[Quick start with the prebuilt database (English)](README.md#start-with-the-prepared-library)
+新分支使用 Pooling 5 和 INT4，无法打开原先的 25 帧数据库或旧工作副本。在独立目录准备[原始编码器](https://drive.google.com/file/d/1vzcyFxUnKU82LvzA71A2mP722p-BWdSn/view?usp=drive_link)和对应的新版曲库。没有新库时，可按第 2 节或第 4 节从音频建库。
 
 ```text
 data/music.duckdb
@@ -19,6 +19,7 @@ data/onnx/mert-l9.onnx
 
 ```bash
 make image
+make encoder
 make serve
 ```
 
@@ -75,7 +76,7 @@ mkdir -p data/onnx data/music
 
 将下载的模型保存为 `data/onnx/mert-l9.onnx`。把要建立索引的录音放进 `data/music/`，另外准备一个查询文件 `data/query.wav`。快速试用时，也可以直接用曲库中的录音作为查询。程序支持 MP3、WAV、FLAC 和 Ogg，每段录音至少需要五秒。
 
-仓库已包含[训练好的检索权重](models/rank_filtered.npz)。先为曲库建立一次本地索引，再运行搜索命令。换查询时只需重复第二条命令。曲库内容或检索权重发生变化后，需要重建索引。
+先运行 `make encoder` 生成 `data/onnx/mert-l9-pool5.onnx`。仓库已包含[训练好的检索权重](models/pool5_int4.npz)。先为曲库建立一次本地索引，再运行搜索命令。换查询时只需重复第二条命令。曲库内容或检索权重发生变化后，需要重建索引。
 
 ```bash
 make index ARGS='--folder data/music --database data/native/mine.duckdb'
@@ -87,13 +88,13 @@ make serve ARGS='--database data/native/mine.duckdb'
 
 ### GPU 兼容性
 
-不同型号的受支持 GPU 可以共用同一份 `mert-l9.onnx`。文件使用标准 ONNX 格式（opset 17）保存模型的计算图和权重。[ONNX Runtime](https://onnxruntime.ai/docs/execution-providers/) 会根据可用硬件选择各个算子的实现。
+不同型号的受支持 GPU 可以共用同一份 `mert-l9-pool5.onnx`。文件使用标准 ONNX 格式（opset 17）保存模型的计算图和权重。[ONNX Runtime](https://onnxruntime.ai/docs/execution-providers/) 会根据可用硬件选择各个算子的实现。
 
 当前搜索程序需要 NVIDIA GPU。[音频编码器](modules/audio/encoder.cc) 使用 [CUDA 执行提供程序](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html)，[DTW 检索](modules/cuda)也使用 CUDA 内核。更换 GPU 架构时，保留原来的模型文件即可。部署时选用覆盖目标 GPU 架构的镜像，开发时可在新机器上运行 `make build BUILD_ARGS=--clean-first` 重新编译。
 
 ### 编码器格式与文件校验
 
-本项目将 [Li 等人发布的 MERT-v1-330M](https://huggingface.co/m-a-p/MERT-v1-330M) 的前九层 Transformer 导出为 ONNX 模型，每 15 帧取一次平均值。导出模型沿用 [CC BY-NC 4.0 许可协议](https://creativecommons.org/licenses/by-nc/4.0/)。如需通过 `--model FILE` 替换编码器，新模型的输入 `audio` 必须是采样率为 24 kHz、形状为 `[1, 120080]` 的音频张量，输出 `frames` 的形状必须为 `[1, 25, 1024]`。
+本项目将 [Li 等人发布的 MERT-v1-330M](https://huggingface.co/m-a-p/MERT-v1-330M) 的前九层 Transformer 导出为 ONNX，沿用 [CC BY-NC 4.0 许可协议](https://creativecommons.org/licenses/by-nc/4.0/)。[转换工具](tools/pool5.mjs) 只将最后的分组长度从 15 改为 5，保留原始预训练权重。输入 `audio` 的形状为 `[1, 120080]`，采样率为 24 kHz，输出 `frames` 的形状为 `[1, 75, 1024]`。
 
 可以用原始导出文件的 SHA-256 摘要校验下载的模型。
 
@@ -121,69 +122,30 @@ docker run --rm --gpus all --user "$(id -u):$(id -g)" \
 
 ## 4. 运行 Covers80 基准测试
 
-以下示例使用仓库中的[数据清单](assets)。除下载编码器外，还需按任务准备相应的本地文件。
-
-| 任务 | 需要的额外文件 |
-|---|---|
-| 在已建好索引的 Covers80 曲库中搜索 | `data/music.duckdb` 和一段查询录音 |
-| 构建原始 Covers80 索引并运行基准测试 | `data/covers/` 下的特征缓存 |
-| 重新提取 Covers80 特征 | `data/audio/coversongs/covers32k/` 下的录音 |
-| 重新训练 Dense 度量 | `data/shs/l9/` 下的 SHS 特征 |
-
-如果已有 Covers80 索引和对应的 MP3，可以用下面的命令搜索。
-
-```bash
-sample="data/audio/coversongs/covers32k/A_Whiter_Shade_Of_Pale/annie_lennox+Medusa+03-A_Whiter_Shade_Of_Pale.mp3"
-make search ARGS="$sample --start 2.3805625 --top 5"
-```
-
-第一条结果应为 `00_1`，匹配区间为 2.4 至 7.4 秒。这个示例用于检查系统能否找到查询片段所在的原始录音。
-
-### 基准测试
-
-基准测试将同一首作品的两个录音版本分到不同组。查询取自其中一组，检索范围限定在另一组。使用默认索引和原始特征缓存时，1,600 条查询中应有 789 条把正确版本排在第一位。[评测方案](docs/benchmark.md)介绍了候选集的划分和各项指标的计算方法。
-
-以下命令使用 `data/covers/` 中的原始特征。如果已有对应的 `data/music.duckdb`，可以跳过第一条命令。第 2 节建立的个人曲库索引使用另一组录音，不能直接用于这项评测。
-
-```bash
-make index
-make benchmark ARGS='--output build/docker/filtered.csv'
-make index ARGS='--method rank_all'
-make benchmark ARGS='--database data/native/rank_all.duckdb --output build/docker/all.csv'
-```
-
-默认模型为 `rank_filtered`。通过方法名建索引时，程序会把结果写入 `data/native/METHOD.duckdb`。使用其他模型进行搜索或评测时，请用 `--database` 指定对应的索引。其他可选方法包括 `frozen`、`frozen_all`、`C-L9`、`triplet`、`contrastive`、`residual` 和 `full_shs`。
-
-要用同一份默认索引和特征缓存检查部署镜像，可以将数据目录以只读方式挂载。
-
-```bash
-docker run --rm --gpus all --user "$(id -u):$(id -g)" \
-  -v "$PWD/data:/app/data:ro" music_search:local benchmark
-```
-
-### 从 MP3 重新提取特征
+把 160 条 MP3 原始录音放入 `data/audio/coversongs/covers32k/`。评测使用固定的[录音清单](assets/covers80.csv)和[五秒查询位置](assets/queries.csv)。
 
 ```bash
 make encode
-make index ARGS='--features data/native/features --database data/native/onnx.duckdb'
-make benchmark ARGS='--features data/native/features --database data/native/onnx.duckdb --output build/docker/reencoded.csv'
+make index
+make benchmark ARGS='--output build/rankings.csv'
 ```
 
-编码器会复用 `data/native/features/` 中已有的兼容文件，中断后可以继续运行。历史缓存 `data/covers/` 使用了不同的查询切片规则，请将两套特征分开存放。更换输入音频或模型后，请使用新的输出目录。建索引和评测时要指定同一个特征目录。
-
-为了复现[从 MP3 重新编码的历史结果](results/native/raw.csv)，开发镜像和部署镜像都将 cuDNN 固定为 `9.7.1.26-1`。使用缓存的基准测试会跳过编码器。升级编码器依赖库后，还应从 MP3 重新提取特征，比较每条查询的检索结果。
+编码器将临时特征保存在 `data/native/features/`，建库生成 `data/music.duckdb`。已有新库和 MP3 时，只需运行最后一条命令。默认直接从原始 MP3 编码查询，另加 `--features data/native/features` 才会使用临时缓存。每条查询搜索另一侧的 80 个候选版本，共 1,600 条。可对照[逐条排名与播放区间](results/pool5_int4/rankings.csv)。网页服务不需要这些临时特征。
 
 ## 5. 重新训练 Dense 度量
 
-从 [SHS 数据划分](assets/shs_split.csv)中选择 `filtered` 或 `all`，再指定新的输出文件名、训练轮数和随机种子。训练程序会拒绝覆盖已有的检查点。
+在独立的工作目录中，把 52 个 SHS 原始 Parquet 文件放进 `data/shs/corpus/`。本次使用[录音清单](assets/shs_split.csv)中可用的全部 2,400 条录音，包含曲名可能与测试集重叠的作品。MERT 保持冻结，Dense 从单位矩阵开始训练。
 
 ```bash
-make train ARGS='filtered data/native/new.npz 7 42'
-make index ARGS='--method data/native/new.npz --database data/native/new.duckdb'
-make benchmark ARGS='--database data/native/new.duckdb --output build/docker/new.csv'
+make prepare
+make pack ARGS='--discard-intermediate'
+make train ARGS='data/native/refit.npz 7 42'
+make encode
+make index ARGS='--method data/native/refit.npz --database data/native/refit.duckdb'
+make benchmark ARGS='--database data/native/refit.duckdb --output build/refit.csv'
 ```
 
-复现报告中的表格时，请使用存档权重。
+只有离线导入工具使用 [FFmpeg](cmake/ShsAudio.cmake)，由 CMake FetchContent 固定版本并校验。`make pack` 重新估计各维均值和标准差，将训练输入压缩到 `data/shs/int4/`。可选参数 `--discard-intermediate` 会逐个验证 INT4 文件，再移除对应的临时 FP16 特征，保留源音频。新训练不会覆盖现有权重。用 `make serve ARGS='--database data/native/refit.duckdb'` 启动新模型的网页。
 
 ## 源码导览
 

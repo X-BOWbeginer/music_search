@@ -39,9 +39,8 @@ entity "recordings" as rec {
   source_hash
 }
 entity "embeddings" as emb #E3F5EF;line:3F9587 {
-  recording_id
-  frame_index
-  embedding   FLOAT[1024]
+  **recording_id**   PK
+  embedding   BLOB
 }
 entity "settings" as config {
   pipeline, method
@@ -50,7 +49,7 @@ entity "settings" as config {
   seed_files
 }
 works ||-right-|{ rec
-rec ||-down-|{ emb
+rec ||-down-|| emb
 works -[hidden]down- config
 config -[hidden]right- emb
 @enduml

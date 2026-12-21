@@ -29,7 +29,7 @@ skinparam legend {
 !endfunction
 
 !function $reference()
-  !local $r = "|<color:#44637A><b>Query  |"
+  !local $r = "|<color:#44637A><b>Query bin  |"
   !local $j = 27
   !while $j <= 57
     !if $j == 30 || $j == 54
@@ -72,7 +72,7 @@ skinparam legend {
 !endfunction
 
 legend
-<color:#173751><size:20><b>Reference frame</b></size></color>      <color:#44637A><size:16>Each cell compares two 200 ms frames</size></color>
+<color:#173751><size:20><b>Reference time bin</b></size></color>      <color:#44637A><size:16>Each axis groups three frames per tick</size></color>
 
 $reference()
 !$frame = 0

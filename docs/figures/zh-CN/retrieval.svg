@@ -9,13 +9,13 @@
 <line x1="232.00" y1="110.00" x2="236.97" y2="101.32" stroke="#496279" stroke-width="2.6"/>
 <rect x="9.00" y="115.00" width="446.00" height="83.00" rx="13" fill="#F1F5F9"/>
 <text x="232.00" y="147.00" font-size="23" text-anchor="middle" font-weight="700" fill="#173751">MERT 第 9 层</text>
-<text x="232.00" y="176.00" font-size="19" text-anchor="middle" font-weight="400" fill="#173751">每窗 25 帧，逐维标准化后做 L2 归一化</text>
+<text x="232.00" y="176.00" font-size="19" text-anchor="middle" font-weight="400" fill="#173751">每窗 75 帧，逐维标准化后做 L2 归一化</text>
 <line x1="232.00" y1="199.00" x2="232.00" y2="221.00" stroke="#496279" stroke-width="2.6"/>
 <line x1="232.00" y1="221.00" x2="227.03" y2="212.32" stroke="#496279" stroke-width="2.6"/>
 <line x1="232.00" y1="221.00" x2="236.97" y2="212.32" stroke="#496279" stroke-width="2.6"/>
 <rect x="9.00" y="226.00" width="446.00" height="83.00" rx="13" fill="#E3F5F0"/>
 <text x="232.00" y="258.00" font-size="23" text-anchor="middle" font-weight="700" fill="#007F75">合并重叠窗口</text>
-<text x="232.00" y="287.00" font-size="19" text-anchor="middle" font-weight="400" fill="#173751">按时间戳取均值，归一化后存为一条序列</text>
+<text x="232.00" y="287.00" font-size="19" text-anchor="middle" font-weight="400" fill="#173751">对齐求均值，经过 Dense 后压成 INT4</text>
 <line x1="232.00" y1="309.00" x2="232.00" y2="333.00" stroke="#496279" stroke-width="2.6"/>
 <line x1="232.00" y1="333.00" x2="470.00" y2="333.00" stroke="#496279" stroke-width="2.6"/>
 <rect x="485.00" y="4.00" width="446.00" height="83.00" rx="13" fill="#EAF0FC"/>
@@ -26,13 +26,13 @@
 <line x1="708.00" y1="110.00" x2="712.97" y2="101.32" stroke="#496279" stroke-width="2.6"/>
 <rect x="485.00" y="115.00" width="446.00" height="83.00" rx="13" fill="#F1F5F9"/>
 <text x="708.00" y="147.00" font-size="23" text-anchor="middle" font-weight="700" fill="#173751">MERT 第 9 层</text>
-<text x="708.00" y="176.00" font-size="19" text-anchor="middle" font-weight="400" fill="#173751">每窗 25 帧，逐维标准化后做 L2 归一化</text>
+<text x="708.00" y="176.00" font-size="19" text-anchor="middle" font-weight="400" fill="#173751">每窗 75 帧，逐维标准化后做 L2 归一化</text>
 <line x1="708.00" y1="199.00" x2="708.00" y2="221.00" stroke="#496279" stroke-width="2.6"/>
 <line x1="708.00" y1="221.00" x2="703.03" y2="212.32" stroke="#496279" stroke-width="2.6"/>
 <line x1="708.00" y1="221.00" x2="712.97" y2="212.32" stroke="#496279" stroke-width="2.6"/>
 <rect x="485.00" y="226.00" width="446.00" height="83.00" rx="13" fill="#EAF0FC"/>
-<text x="708.00" y="258.00" font-size="23" text-anchor="middle" font-weight="700" fill="#556FAD">保留 25 帧的时间顺序</text>
-<text x="708.00" y="287.00" font-size="19" text-anchor="middle" font-weight="400" fill="#173751">每帧对应用户演奏的 200 毫秒</text>
+<text x="708.00" y="258.00" font-size="23" text-anchor="middle" font-weight="700" fill="#556FAD">保留 75 帧的时间顺序</text>
+<text x="708.00" y="287.00" font-size="19" text-anchor="middle" font-weight="400" fill="#173751">经过 Dense 和归一化后压成 INT4</text>
 <line x1="708.00" y1="309.00" x2="708.00" y2="333.00" stroke="#496279" stroke-width="2.6"/>
 <line x1="708.00" y1="333.00" x2="470.00" y2="333.00" stroke="#496279" stroke-width="2.6"/>
 <line x1="470.00" y1="333.00" x2="470.00" y2="355.00" stroke="#496279" stroke-width="2.6"/>

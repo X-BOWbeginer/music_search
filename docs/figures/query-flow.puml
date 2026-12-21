@@ -32,9 +32,9 @@ srv -> lib : Search(clip)
 activate lib #D2EBE6
 lib -> engine : Search(clip, 10)
 engine -> enc : Query(clip, 0)
-enc --> engine : 25 x 1024
+enc --> engine : 75 x 1024
 engine -> gpu : Search(frames, 1)
-gpu -> gpu : transform + DTW
+gpu -> gpu : Dense + INT4 + DTW
 gpu --> engine : one Match per track
 engine -> engine : RankMatches
 engine --> lib : up to 10 hits

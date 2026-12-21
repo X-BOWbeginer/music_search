@@ -2,13 +2,13 @@
 
 **Final Report** · Yiqi Chen (yc7781) · Music Search
 
-**English** · [简体中文](FINAL_REPORT.zh-CN.md) · [English PDF](output/pdf/final_report.pdf) · [Architecture and code guide](#12-system-architecture-and-implementation)
+**English** · [简体中文](FINAL_REPORT.zh-CN.md) · [Architecture and code guide](#4-system-architecture-and-implementation)
 
 ## Abstract
 
-Can five seconds of audio help a listener find another recording of a song and hear the matching phrase? We encode the query as 25 ordered MERT frames and learn to compare frames using song identities from SHS. Subsequence dynamic time warping ranks recordings and suggests playback intervals. Across three runs trained on the title-filtered set, the correct version ranked first on **49.81%** of 1,600 five-second Covers80 queries. This exceeded the strongest CoverHunter configuration we tested by 27.25 percentage points. Mean recall at ten was **69.56%**. For nearly seven queries in ten, the system narrowed 80 recordings to a shortlist of ten that included the correct version. Our web interface lets listeners record audio, select a clip and preview matching passages. We package the interface and search service in a single Docker image for deployment.
+Can five seconds of audio help a listener find another performance of a song and hear the matching phrase? We use MERT to encode a query as 75 ordered frames. A linear transformation learned from SHS recordings scores similarities between frames, and subsequence dynamic time warping aligns the query with each candidate. On 1,600 five-second Covers80 queries, the system ranked the correct recording first **57.50%** of the time and in the top ten **74.94%** of the time. That puts the correct performance among ten playable choices for nearly three in four queries. Our web interface supports recording, selecting a clip and previewing the suggested matches. The interface and search service run together in Docker.
 
-## 1. Motivation and task
+## 1. Introduction
 
 A familiar tune suddenly comes to mind, but you cannot remember its name. How do you find the song if you cannot recall any lyrics? You could hum the tune into your phone or play it on any instrument you have handy. If you happened to record a few seconds when you heard the song, you could use that clip directly.
 
@@ -16,324 +16,111 @@ We chose a **five-second audio query** because a few seconds can capture the sha
 
 Given an audio query, the system ranks recordings in a collection and proposes a playback interval in each one. These outputs answer two different questions. *Which song is it?* asks whether the recording is a performance of the right work. *Where should I start listening?* asks whether the proposed interval contains the phrase in the query. A system can identify the song correctly and still take the listener to the wrong verse.
 
-In Covers80 and a subset of SHS100K, we use an excerpt from one recording to find another performance of the same work. This tests changes in instrumentation, phrasing and production. A listener humming or playing from memory may miss a note, and a phone recording may pick up background noise. These cases require separate evaluation.
+To answer the first question, we use a five-second excerpt from one recording to search for another performance of the same work. This tests whether the system can recognize the song across changes in instrumentation, phrasing and production.
 
-Our design keeps a sequence of musical features for each recording. As Figure 1 shows, we can do most of the encoding before a listener submits a query. At search time, we look for the passage in each recording that best matches the entire query.
+The second question remains even after the song has been identified. One version may have a longer introduction than another, and a chorus can recur several times. We want the listener to be able to select a result and hear the most likely matching passage immediately.
+
+## 2. Related work
+
+### 2.1 Traditional music information retrieval
+
+Early query-by-humming systems could search a collection using a short tune. [Francu and Nevill-Manning (2000)](https://cristian.francu.com/Papers/icme00.pdf) studied how to retrieve MIDI melodies from a sung excerpt. [Mazzoni and Dannenberg (ISMIR 2001)](https://www.cs.cmu.edu/afs/cs.cmu.edu/user/rbd/www/papers/melodymatching-ismir01.pdf) used time warping to align a continuous pitch contour with a MIDI melody, allowing the singer's timing to vary.
+
+In audio recordings, the melody often overlaps with accompaniment. [Chroma Energy Normalized Statistics (CENS)](https://www.audiolabs-erlangen.de/resources/MIR/FMP/C7/C7S2_CENS.html) summarize energy in twelve pitch classes and smooth it over time. This uses information from neighboring frames, but the profile gives little indication of which notes carry the melody. A short clip leaves few other clues.
+
+### 2.2 MERT and MERIT
+
+Just as BERT uses surrounding words to represent a word in text retrieval, [MERT](https://arxiv.org/pdf/2306.00107#page=6) uses surrounding sounds to represent a passage in music information retrieval (Music IR). MERT learns these representations by predicting information about masked audio, which may help it recognize the same phrase across performances. Pretraining leaves open how to use these features to rank other recordings of a work.
+
+[MERIT](https://arxiv.org/html/2605.27346v1) averages MERT features over time and trains separate projection heads for melody, rhythm and timbre. We tested each head and an equal combination of melody and rhythm. The combination improved on simple mean pooling, but matching ordered frames worked better on our five-second queries.
+
+### 2.3 Cover song identification and CoverHunter
+
+The [MIREX 2025 cover song identification task](https://music-ir.org/mirex/wiki/2025%3ACover_Song_Identification) uses each recording as a query to retrieve other versions of the same work. This setup suggests that [MuCrossCover3](https://www.music-ir.org/mirex/wiki/2025%3ACover_Song_Identification_Results) primarily targets longer queries. The authors' [two-page technical report](https://futuremirex.com/portal/wp-content/uploads/2025/cover-song-identification/MuCrossCover3.pdf) briefly describes the system but gives no results for five-second queries or phrase localization. We found no public source code or model weights with which to test it on our task.
+
+We therefore chose [CoverHunter](https://arxiv.org/abs/2306.09025) as a specialist baseline because it was trained for cover identification and the authors released the [code and pretrained weights](https://github.com/Liu-Feng-deeplearning/CoverHunter/tree/8ab82d040f779195ff652afbc624aa3fce2ea6b0#evaluation). In our tests it identified covers reliably given full tracks. Performance fell sharply with five-second queries. Section 5 compares both systems on the same clips.
+
+## 3. Proposed method
+
+Given any line from a chorus as a query (whether hummed, played on an instrument or performed in some other way), we want the system to find the corresponding phrase in another recording. As Figure 1 shows, we store the features of each recording in time order. At search time we encode the query once and find the best matching passage in each recording.
 
 ![The offline path combines overlapping reference windows. The online path encodes one query. Subsequence DTW compares the two sequences and returns ranked recordings with playback intervals.](docs/figures/retrieval.png)
 
 *Figure 1. Both paths use the same encoder and normalization statistics. Only the recording passes through multiple overlapping windows.*
 
-## 2. From melody matching to recorded music
+### 3.1 Why use layer 9 of MERT?
 
-[Francu and Nevill-Manning (2000)](https://cristian.francu.com/Papers/icme00.pdf) studied how to find a tune from a sung excerpt in a collection of MIDI files. At ISMIR, [Mazzoni and Dannenberg (2001)](https://www.cs.cmu.edu/afs/cs.cmu.edu/user/rbd/www/papers/melodymatching-ismir01.pdf) matched a continuous pitch contour to MIDI melodies with time warping. We kept their idea of searching for an approximate sequence inside a longer work. Our collection adds a difficulty. The melody is mixed with accompaniment, and we have no score telling us which notes belong to the singer.
+Suppose a listener hums an E. In the recording, the singer holds the same E over a C major chord. The accompanying C and G change the pitch profile, even if the notes line up perfectly in time. CENS with either a sliding window or dynamic time warping worked well for finding the source recording of a clip. MERT, which can use the surrounding musical context, worked better across performances.
 
-Our first baseline used [Chroma Energy Normalized Statistics (CENS)](https://www.audiolabs-erlangen.de/resources/MIR/FMP/C7/C7S2_CENS.html). Each frame summarizes the energy in twelve pitch classes, grouping notes an octave apart. Quantization and smoothing reduce sensitivity to small changes in loudness and timing. We compared two ways to search these frames. A sliding window tests each possible start at a fixed speed. Dynamic time warping (DTW) also lets the timing vary within a phrase.
+The [MERT authors recommend](https://huggingface.co/m-a-p/MERT-v1-330M/discussions/3) testing layers on the target task. Early layers retain details of pitch and timbre, while intermediate layers can capture relationships such as chords and key. We froze MERT-v1-330M and compared all 24 layers. With our final indexing procedure, **layer 9 (L9)** gave the most consistent first-place retrieval across our two collections.
 
-CENS located excerpts reliably in their source recordings. It was less successful at finding another performance of the same work. One possible explanation is the contribution of the accompaniment. Suppose the query contains a single hummed or played E. In the reference recording, a singer holds that E over a C major chord. The accompaniment adds energy at C and G. Two songs with similar accompaniment can therefore look alike, while two performances of the same melody can look different. Allowing a flexible alignment still leaves those pitch profiles unchanged. We needed a representation that could use the musical context around each note.
+### 3.2 Why five seconds?
 
-## 3. Choosing the representation and its time scale
+Someone who remembers just one line of a chorus may struggle to sing any more. A listener who recalls a longer passage may already have enough lyrics for a text search. Five seconds can capture a short phrase. [MERT was pretrained on five-second clips](https://arxiv.org/pdf/2306.00107#page=6) to predict masked audio from its surroundings. We expected that using the same context length during retrieval would help the model capture the relationships between notes in a phrase.
 
-### 3.1 Why MERT and a five-second context?
+A reference recording typically lasts several minutes. We found that changing the start or length of a window could substantially change the sequence of features MERT produced for the same passage. When a note falls at the start of a window, the model cannot hear the melody leading up to it. Starting the window one second earlier lets the preceding notes influence how the model represents that note.
 
-[Li et al. (2024)](https://arxiv.org/pdf/2306.00107#page=6) trained MERT to predict information about masked audio using both acoustic codes from EnCodec and a constant-Q transform (CQT) target that emphasizes pitch structure. A frame can consequently carry information about nearby musical events as well as the sound at that instant. This made MERT a promising way to compare a note in the context of a phrase. Its training objective gives us no guarantee that the resulting features isolate the melody.
+We kept queries at five seconds and tried encoding each reference in a single pass to produce a sequence of frames for the entire recording. Retrieval was poor with this setup. Accuracy improved when we switched to five-second reference windows to match the query length.
 
-We kept the pretrained weights of **MERT-v1-330M** fixed. In our first comparisons, MERT with local alignment found alternate performances more often overall than either CENS system. We retained CENS as a useful baseline for matching excerpts to their source recording.
+### 3.3 Why keep 75 frames?
 
-The listener's query length and the encoder's context length are separate design choices. For the latter, we followed the MERT authors, who [used five-second crops during pretraining](https://arxiv.org/pdf/2306.00107#page=7). MERT also accepts longer inputs. We tried encoding each reference track in one pass while keeping the five-second queries unchanged. The same audio acquired different frame vectors when surrounded by the rest of the song, and retrieval accuracy fell. This gave us a practical reason to use five-second contexts on both sides. The experiment leaves the cause of that sensitivity open.
+Suppose a singer holds the last note of a phrase. We want to align the earlier notes and allow more time for the last one. Global mean pooling gives exactly the same result if we rearrange the output vectors. The pooled vector can still contain contextual information, but the matcher can no longer align individual events.
 
-### 3.2 Could a cover song identifier solve the problem directly?
+We average locally instead. Layer 9 produces 375 vectors for a five-second query. Averaging every five consecutive vectors gives **75 ordered frames** of 1,024 coordinates, spaced about 67 ms apart. Our earlier groups of 15 gave the matcher only 25 positions. Smaller groups let it follow faster notes. We reduce storage by lowering the precision of each coordinate.
 
-[CoverHunter](https://arxiv.org/abs/2306.09025) learns to recognize different versions of the same work and uses attention to pool information over time. Our implementation compared embeddings of 135-second blocks and kept the best block-pair similarity. For a five-second query we tried both constant padding and repeating the observed CQT features. Repetition fills the input but supplies no new musical evidence.
+![Local pooling groups five consecutive MERT outputs into each of 75 frames.](docs/figures/pooling.png)
 
-In our exploratory comparisons, MERT with local alignment placed the correct recording first more often for five-second queries on both collections. The advantage was less clear on the SHS100K subset. CoverHunter was much stronger with long excerpts and full tracks. This comparison covers two complete search procedures. A five-second phrase may occupy only a small part of a pooled reference block, while local alignment can score that phrase directly and return its position. The comparison alone cannot tell us how much of the difference comes from the encoder.
+*Figure 2. A global mean gives the whole clip one vector. Local means preserve the order of the 75 groups.*
 
-### 3.3 Could we search specifically for melody?
+### 3.4 What happens when a phrase crosses a window boundary?
 
-[MERIT](https://arxiv.org/abs/2605.27346) averages MERT features over time and passes them through three learned projection heads. The heads produce separate vectors for melody, rhythm, and timbre. Could comparing melody and rhythm alone help us recognize a phrase across humming, a solo instrument and an accompanied recording despite their different timbres?
+Consider a chorus line that runs from second 6 to second 11. With consecutive five-second windows, one input ends at second 10 and the next misses the first four seconds of the phrase. Neither input contains the complete line.
 
-We tried each head and an equal combination of melody and rhythm. The combination improved on plain mean pooling in our segment search. The remaining difficulty was timing. Pooling a five-second query into one vector leaves the matcher with a single comparison per candidate window. It cannot explicitly align the first three notes and then allow extra time for a held fourth note.
-
-We also split both sides into shorter overlapping segments and tried ordered matching, voting on time offsets, and DTW over segment vectors. The gains varied with segment length and overlap. For the short queries we chose to keep the order of events within each five-second window and let the matcher use that information directly.
-
-## 4. Building comparable frames
-
-### 4.1 Choosing a hidden layer
-
-Our first MERT baseline used the final transformer layer. In a [public discussion about layer selection](https://huggingface.co/m-a-p/MERT-v1-330M/discussions/3), the authors explained that early layers often retain details such as singer identity, timbre, and pitch. Intermediate layers can capture musical relationships such as chords and key. Layers near the output can specialize in the pretraining task. They recommended testing layers on the intended application.
-
-We wanted enough pitch detail to distinguish two short phrases and enough context to recognize a phrase across changes in timbre and instrumentation. We therefore compared all 24 layers, with and without standardization, and tried combining layers. We revisited the strongest single layers after changing how we built the reference index. **Layer 9** gave the most consistent first-place retrieval across our two collections in that configuration. Layer mixtures added work without a dependable advantage. The choice of layer 9 comes from our own comparisons.
-
-For each five-second input at 24 kHz, we take 375 layer-9 vectors and average consecutive groups of 15. This gives **25 ordered frames**, each covering 200 ms and retaining all 1,024 coordinates. Figure 2 shows how this reduces the cost of alignment while preserving the progression of the phrase.
-
-![Groups of 15 consecutive MERT outputs can be combined into a single clip vector or kept as 25 separate frames.](docs/figures/pooling.png)
-
-*Figure 2. The middle row shows the encoder outputs grouped by time. Averaging across the entire clip gives one vector (top). Averaging within each group gives the matcher 25 positions to align (bottom).*
-
-### 4.2 Why apply a Z-score to each coordinate?
-
-We first asked whether a handful of coordinates consistently tracked the same work across performances. Some did correlate across versions, but a random subset drawn from the same layers was competitive with the selected subset. The revealing control was to keep that random subset fixed and remove standardization. Retrieval deteriorated. This led us to examine how we compared vectors before discarding any coordinates.
-
-A coordinate with a large positive value in nearly every song contributes to the dot product even for unrelated frames. A coordinate with unusually large variation can also dominate the comparison. We estimate a mean $\mu_d$ and standard deviation $\sigma_d$ for each coordinate $d$ over a fixed collection of frames. Our original system used the Covers80 development recordings. The transfer benchmark in Section 8 fits both systems' statistics on the same SHS training recordings. For each frame $x$, we compute its coordinate-wise Z-scores and then normalize the vector to unit length.
-
-$$
-z_d = \frac{x_d-\mu_d}{\sigma_d},
-\qquad
-u = \frac{z}{\lVert z\rVert_2}.
-$$
-
-Centering removes the shared offset. Dividing by the standard deviation expresses a difference in units of typical variation for that coordinate. For example, a change of 0.2 is two standard deviations in a coordinate with a standard deviation of 0.1, but only one fifth of a standard deviation in a coordinate with a standard deviation of 1. We freeze these statistics and apply them to both queries and recordings. The final normalization gives each frame unit length, so a dot product measures cosine similarity. This procedure requires no labels identifying individual notes or melody dimensions.
-
-## 5. Combining overlapping views of the recording
-
-The listener chooses the starting point of the query. Our first index imposed its own boundaries every five seconds. A matching phrase that runs from second six to second eleven of the reference recording crosses the boundary at ten seconds. DTW can cross the boundary, but the encoder that produced the earlier frames never heard the end of the phrase. We had already observed that changing the surrounding audio could change the representation of the same sound.
-
-We therefore encode a five-second reference window **every second**. One window now covers the entire phrase from 6 to 11 seconds. Figure 3 follows a single frame centered at 7.5 seconds through all five windows that contain it.
+We start a five-second reference window **every second**. One window now covers the line from 6 to 11 seconds exactly. In Figure 3, the frame centered at 7.5 seconds occurs in five windows, each with a different context.
 
 ![Five staggered windows from 3–8 s through 7–12 s share the frame at 7.5 s. Its position within each window shifts from 4.5 s to 0.5 s.](docs/figures/windows.png)
 
-*Figure 3. Each row shows one encoder input. Method C averages the five vectors in the orange column. Moving one column to the right gives the next frame in the index.*
+*Figure 3. Each row shows one encoder input. The orange column marks the same 200 ms interval in five windows. We average the five observations of each of its three frames separately.*
 
-The frame is near the end of the first window and near the beginning of the last. To combine these views of **the same 200 ms of audio**, we align the vectors by their timestamp in the recording. If $W(t)$ is the set of windows covering time $t$ and $u_{w,t}$ is the standardized unit vector from window $w$, we store
+For both queries and references, we subtract each coordinate's mean and divide by its standard deviation (Z-score). We estimate both statistics on the SHS training set. We then normalize each frame to unit length. For the reference, we average the vectors at **the same timestamp** with equal weights and normalize again. This preserves the order of events and reduces the influence of any one window boundary.
 
-$$
-m_t = \frac{1}{|W(t)|}\sum_{w\in W(t)}u_{w,t},
-\qquad
-r_t = \frac{m_t}{\lVert m_t\rVert_2}.
-$$
+Giving extra weight to the center of a window or halving the hop gave no consistent gain. We chose a one-second hop and uniform averaging (method C). Overlap increases offline encoding time. The final index stores one vector per timestamp, or 15 per second.
 
-The intuition is that components shared across contexts reinforce each other, while a component specific to one window boundary has less influence. The next instant gets its own vector, so the melody still unfolds over time. Near the beginning we average the available views. At the end we pad partial windows and discard frames beyond the recording.
+### 3.5 How can we match performances at different speeds?
 
-We also tried keeping five separate sequences, each built from windows that start five seconds apart. The first sequence begins at zero seconds, the second at one second, and so on. We either aligned each sequence independently and kept the best score per song (method A), or chose the highest similarity across sequences for each frame pair before alignment (method B). Both methods required five sets of reference vectors at search time. Averaging during indexing retained much of the retrieval benefit with one stored sequence and one alignment per song.
+A phrase that lasts five seconds in the query may take four and a half seconds in another performance. Even if the first notes line up, a fixed-speed comparison will miss the last ones. [Subsequence dynamic time warping (DTW)](https://www.audiolabs-erlangen.de/resources/MIR/FMP/C7/C7S2_SubsequenceDTW.html) lets the alignment adjust to local changes in timing.
 
-We also gave more weight to frames near the center of a window, where the encoder can hear more context on both sides. Center weighting (method D) gave no consistent improvement over equal weights. We kept the **uniform average (method C)**. Starting windows every half second increased the offline encoding work without a clear overall gain, so we retained the one-second step. The query is encoded just once.
+We compare query and reference frames using cosine distance. A DTW path covers all 75 query frames in order and can start and end anywhere in a recording. Each step advances both sequences by one frame or advances one by two frames and the other by one. For each endpoint, we keep the path with the lowest cumulative distance and divide that distance by the path length.
 
-## 6. Ranking songs and locating the phrase
+![A DTW path across 25 time bins. Each bin represents three frames for display.](docs/figures/alignment.png)
 
-Suppose the pause before the final note is half a beat longer in the query than in the reference recording. Even if a fixed-speed comparison aligns the first notes perfectly, it can miss the last one. [Subsequence dynamic time warping](https://www.audiolabs-erlangen.de/resources/MIR/FMP/C7/C7S2_SubsequenceDTW.html) lets us adjust the timing locally and search for the phrase anywhere in a song.
+*Figure 4. To make the path legible, the diagram groups three frames into each 200 ms bin. The matcher uses all 75 frames. The notes in the middle occur at different times in the two performances.*
 
-Our early five-second comparison gave no clear accuracy advantage to DTW over fixed-speed sliding. We retained DTW for its ability to return an interval whose duration follows the performance. A phrase that lasts five seconds in the query may be slightly longer or shorter in the reference recording.
+The path with the lowest average distance among the retained paths determines the score and playback interval. In Figure 4, reference bins 30 through 54 cover frames 90 through 164. At 15 frames per second, that gives a start time of 6 seconds and an exclusive end time of 11 seconds.
 
-For each recording, we compare every query frame $q_i$ with every stored frame $r_j$ using the cosine distance $\max(0, 1-q_i^\top r_j)$. A path must cover the entire query in order. It may start and finish anywhere in the recording. We allow steps of $(1,1)$, $(1,2)$, and $(2,1)$, where the first number counts query frames and the second counts reference frames. We include the intervening cell in the cost of a longer step. These constraints let one performance stretch a note while limiting how far a path can stretch a single sound.
+### 3.6 Why standardize features before learning how to combine them?
 
-For each possible ending frame, we retain the path with the smallest accumulated cost. We divide its cost by the number of visited cells, then take the lowest of these averages for the song. Subtracting this value from one gives the ranking score.
+It is hard to tell from MERT's output alone which coordinates help us recognize the same melody played on different instruments. Even when all coordinates start with equal weights, those with greater variation can have more influence on the initial similarity scores. That variation may have little to do with the melody.
 
-The winning path gives a playback interval at 200 ms resolution. In Figure 4, the first match is at reference frame 30 and the last is at frame 54. Counting from zero, playback starts at $30 \times 0.2 = 6.0$ seconds and ends at $(54 + 1) \times 0.2 = 11.0$ seconds. The listener can start at the chorus even though it crosses the original ten-second boundary.
+We therefore apply Z-score standardization to put the coordinates on comparable scales. We then use a **dense linear transformation** to combine them. Using SHS work labels, the model learns weights that help rank other performances of the same song higher.
 
-![An illustrative alignment of query frames 0 through 24 with recording frames 30 through 54. The path departs from the fixed-speed diagonal and returns to it.](docs/figures/alignment.png)
+## 4. System architecture and implementation
 
-*Figure 4. Illustrative alignment. Time runs down the rows for the query and across the columns for the recording. Both phrases last five seconds, yet the notes in the middle occur at different times.*
-
-The proposed interval gives the listener a way to check a result immediately. Our cross-version labels identify performances of the same work, but they do not specify which passages correspond. Verifying that the returned interval contains the phrase in the query requires passage-level annotations. Song retrieval and passage localization therefore remain separate evaluation questions.
-
-## 7. Learning from alternate performances
-
-Standardization gives every coordinate a comparable scale. Does a one-standard-deviation change carry the same musical information in every coordinate? To test this, we froze MERT and trained a transformation shared by both sides of the search. It acts on the 25 query frames and on each fused reference frame. After the transformation we restore unit length and run the same DTW search.
-
-Each training example starts with five seconds from one performance and a full recording of another performance of the same work. The model searches the second recording for the strongest match. It also scores 23 other works in the same batch. We reward a higher score for the correct work. This uses the work labels alone. If a singer omits the verse heard in the query, even the best match in the correct recording can be misleading.
-
-We tried three ways to learn the transformation.
-
-* **Triplet** learns one positive multiplier per coordinate. It asks the correct recording to beat the strongest incorrect match by a margin of 0.1.
-* **Contrastive** learns the same 1,024 multipliers. It compares the correct match with the five strongest incorrect matches together. Several confusing songs can therefore contribute to one update.
-* **Residual** adds a rank-32 correction to the multipliers and uses the same contrastive objective. This lets the model combine coordinates. For example, it can respond to two coordinates rising together even when either one alone gives weak evidence.
-
-We obtained 2,404 recordings across 116 work IDs from [SHS100K-A2A](https://huggingface.co/datasets/Wissam42/SHS100K-A2A/tree/c03fd2822b509053a25b42b8cbdbd582e683e736). A title check flagged 66 work IDs that could overlap with Covers80. We excluded those works from both calibration and model selection for the primary comparison. After removing duplicates and an unusable recording, 1,165 recordings remained across 50 works.
-
-We trained on 40 works and used 300 queries drawn from the other ten works to choose each model's epoch and the overall method. SHS training and validation use consecutive five-second reference blocks to limit encoding cost. The Covers80 evaluation restores the overlapping reference windows from Section 5 for every method.
-
-| SHS validation method | Epoch | R@1 | R@10 | MRR |
-|---|---:|---:|---:|---:|
-| Frozen L9 | — | 19.33% | 48.00% | 0.2880 |
-| Triplet | 8 | 21.67% | 49.67% | 0.3147 |
-| Contrastive | 7 | 22.00% | 50.67% | 0.3155 |
-| Residual | 8 | 32.00% | 57.00% | 0.4016 |
-
-The residual model had the highest validation MRR. We [recorded the selection](models/selection.json) and refit each method on all 50 retained works for the chosen number of epochs before scoring Covers80. We use the residual model for the main comparison. The two other learned models show the effect of using only per-coordinate weights.
-
-## 8. Covers80 benchmark
-
-We drew ten active, non-overlapping five-second clips from each of the two recordings of every work. Each clip searched the 80 recordings on the opposite side of the collection. The source recording was excluded and exactly one candidate was relevant. This produced 1,600 queries with the same gallery, timing and preprocessing across methods. R@K counts the fraction of queries with the correct recording in the first K results. MRR averages the reciprocal of its rank.
-
-| Method | First-place hits | R@1 | R@5 | R@10 | MRR |
-|---|---:|---:|---:|---:|---:|
-| C-L9 | 573 | 35.81% | 50.13% | 59.25% | 0.4353 |
-| Triplet | 608 | 38.00% | 52.69% | 61.25% | 0.4580 |
-| Contrastive | 619 | 38.69% | 53.50% | 61.13% | 0.4648 |
-| **Residual** | **747** | **46.69%** | **60.31%** | **66.19%** | **0.5365** |
-
-The SHS-selected residual model put the correct song first on **174 additional queries**. It corrected 203 misses and lost 29 previous hits. The gain extended across the collection. Of 80 works, 56 gained first-place hits, 16 stayed even and eight lost hits. Both search directions improved. Even with the learned metric, 541 queries still missed the top ten.
-
-![Recall at ranks one through ten and paired intervals for the residual model's changes relative to C-L9.](results/covers80.png)
-
-*Figure 5. The left panel shows recall for the two systems on identical five-second queries. The right panel shows the difference in percentage points. Each of 10,000 paired bootstrap draws resamples 80 works with replacement and keeps all 20 queries per work together.*
-
-The R@1 gain was **10.88 percentage points** with a paired 95% interval of 8.13 to 13.81 points. R@10 increased by 6.94 points, with an interval of 4.38 to 9.63. MRR increased by 0.1012, with an interval of 0.0783 to 0.1263. These intervals capture differences across works for this gallery and these fitted models. They do not measure variability across training seeds.
-
-With the same contrastive loss, adding the rank-32 correction raised R@1 from 38.69% to 46.69%. This suggests that combinations of layer-9 features carry useful information for matching versions. The experiment does not identify what any individual coordinate represents.
-
-### Two checks on the interpretation
-
-**Historical comparison.** We also used the original 60 candidates, 360 queries and frozen Covers80 development statistics. C-L9 reproduced every archived target rank and first-place prediction. Under those same conditions, the SHS-trained residual model improved R@1 from 43.33% to 51.11%, R@10 from 69.72% to 76.39%, and MRR from 0.5211 to 0.5961. The primary table uses a larger gallery, different excerpts and SHS calibration. Compare methods within each table.
-
-**Including all eligible SHS works.** A separate training run used 2,400 recordings, including the 66 flagged work IDs. It reached 47.88% R@1, 68.56% R@10 and 0.5513 MRR. Its matched frozen control reached 35.56%, 59.06% and 0.4346. Training may have exposed this model to the test repertoire. We report it only to document the effect of changing the training pool.
-
-Title filtering can miss alternate titles. We also used Covers80 during earlier system design. These results support the learned metric on this collection. Further tests should cover unfamiliar songs, humming and instrumental performances from memory, and clips recorded in everyday settings. The accuracy of the suggested intervals also remains open.
-
-The [benchmark protocol](docs/benchmark.md) documents the sampling and training rules. The [metrics](results/metrics.csv), [per-query rankings](results/rankings.csv) and [paired intervals](results/paired.csv) contain the full results.
-
-## 9. How large should the correction be?
-
-The earlier experiment set the residual rank to 32 as a starting point. We repeated the comparison at eight ranks from 4 to 512, alongside diagonal gains alone (rank 0) and a directly trained 1,024 by 1,024 matrix (Dense). The rank limits the correction to the diagonal transformation. Every method still produces 1,024 coordinates per frame for the same search index.
-
-Each method saw the same sequence of training excerpts within a seed. We used three seeds and selected a common epoch per method on SHS. Dense won the [validation comparison](results/rank_study/selection.json) at epoch 7 with mean MRR 0.4314. Rank 256 and rank 512 were nearly tied at 0.4186 and 0.4185. We fixed this selection before either Covers80 comparison.
-
-We evaluated each fitted model separately on the same 1,600 five-second queries. The tables below average the metrics of three runs. Each frozen control uses its pool's normalization and needs one run. [Individual scores](results/rank_study/by_seed.csv) show how the results vary with the training seed.
-
-### 9.1 Training on 50 title-filtered works
-
-| Method | Epoch | R@1 | R@5 | R@10 | MRR |
-|---|---:|---:|---:|---:|---:|
-| C-L9 | — | 35.81% | 50.13% | 59.25% | 0.4353 |
-| Rank 0 | 6 | 38.58% | 53.29% | 61.17% | 0.4636 |
-| Rank 4 | 8 | 41.00% | 55.46% | 63.25% | 0.4865 |
-| Rank 8 | 8 | 43.46% | 57.85% | 64.31% | 0.5074 |
-| Rank 16 | 8 | 45.29% | 59.69% | 65.13% | 0.5252 |
-| Rank 32 | 8 | 46.60% | 60.13% | 66.19% | 0.5354 |
-| Rank 64 | 7 | 47.19% | 60.44% | 66.77% | 0.5427 |
-| Rank 128 | 7 | 48.33% | 61.46% | 67.83% | 0.5517 |
-| Rank 256 | 8 | 48.38% | 61.29% | 67.67% | 0.5500 |
-| Rank 512 | 7 | 48.35% | 61.48% | 68.19% | 0.5521 |
-| **Dense** | **7** | **49.81%** | **62.54%** | **69.56%** | **0.5662** |
-
-Dense ranked the correct recording first on 789, 799 and 803 queries across the three seeds. That averages **797 first-place hits**, compared with 573 for the frozen control. Relative to rank 32, Dense gained 3.21 percentage points of R@1, with a 95% interval of 2.02 to 4.35 points when resampling whole works. The corresponding gain in R@10 was 3.38 points. The [paired comparisons](results/rank_study/paired.csv) condition on the three seeds.
-
-Rank 128, 256 and 512 all gave R@1 within 0.05 percentage points of one another. Doubling the rank beyond 128 had little effect on first-place retrieval in this pool. Rank 512 has 1,049,600 trainable parameters and Dense has 1,048,576. Dense improved R@1 by 1.46 points over rank 512 at nearly identical parameter counts. The parameterizations and optimizer settings differ, so this observation alone cannot explain why Dense performed better.
-
-### 9.2 Training on all 116 eligible works
-
-| Method | Epoch | R@1 | R@5 | R@10 | MRR |
-|---|---:|---:|---:|---:|---:|
-| C-L9 | — | 35.56% | 50.25% | 59.06% | 0.4346 |
-| Rank 0 | 6 | 38.52% | 53.27% | 61.17% | 0.4634 |
-| Rank 4 | 8 | 42.38% | 57.27% | 64.00% | 0.4999 |
-| Rank 8 | 8 | 43.96% | 58.23% | 65.25% | 0.5126 |
-| Rank 16 | 8 | 46.02% | 60.02% | 66.90% | 0.5340 |
-| Rank 32 | 8 | 48.19% | 61.54% | 68.29% | 0.5507 |
-| Rank 64 | 7 | 48.58% | 62.31% | 68.42% | 0.5564 |
-| Rank 128 | 7 | 48.96% | 63.58% | 70.10% | 0.5632 |
-| Rank 256 | 8 | 50.79% | 63.71% | 70.35% | 0.5746 |
-| Rank 512 | 7 | 50.60% | 63.60% | 70.50% | 0.5735 |
-| **Dense** | **7** | **51.19%** | **64.54%** | **70.96%** | **0.5807** |
-
-Dense again had the highest mean R@1, R@10 and MRR. It averaged 819 first-place hits, 48 more than rank 32 and 22 more than Dense trained on the filtered pool. For this larger training pool, rank 256 and 512 came within 0.6 percentage points of Dense on R@1.
-
-![Mean first-place and top-ten recall by rank for the filtered and full SHS pools. Both curves flatten at higher ranks. Dense has the highest mean in both panels.](results/rank_study/ranks.png)
-
-*Figure 6. Each marker reports one benchmark. Error bars show the sample standard deviation across seeds. The independent points at either end show frozen C-L9 and the direct dense matrix.*
-
-### 9.3 How much does the training pool matter?
-
-| Dense, all minus filtered | Works | R@1 change | Paired 95% interval | R@10 change |
-|---|---:|---:|---:|---:|
-| All Covers80 titles | 80 | +1.38 pp | +0.29 to +2.46 pp | +1.40 pp |
-| Title matches SHS | 62 | +1.53 pp | +0.27 to +2.80 pp | +1.83 pp |
-| No title match | 18 | +0.83 pp | −1.02 to +2.78 pp | −0.09 pp |
-
-The average difference was modest. The 62 matching titles accounted for 19 of the 22 additional first-place hits per run. The remaining 18 titles gave an uncertain estimate. The larger training pool also changed calibration and increased updates per epoch from 99 to 132, so the comparison cannot tell us how much of the gain came from exposure to the test repertoire. We use **49.81% R@1, 69.56% R@10 and 0.5662 MRR** as the primary title-filtered result.
-
-The [filtered](results/rank_study/filtered.csv) and [full](results/rank_study/all.csv) tables include standard deviations. We verified the metrics from all [99,200 query rankings](results/rank_study/rankings.csv.gz). An independent [CPU replay](results/rank_study/audit.csv) checked 2,560 song scores for 32 sampled rankings and reproduced every target rank, winner and winning interval. This checks computation. The dataset still lacks labels for passage location.
-
-## 10. Does a larger training set help?
-
-Section 9 increased the number of training works, introduced matching titles, changed normalization and increased the number of optimizer steps. To separate some of those effects, we trained Dense on five nested subsets of the title-filtered SHS data. For each of three seeds, we added works to the same initial 24 and kept their normalization statistics throughout. Every run used 99 updates per epoch. The [protocol](docs/benchmark.md#training-set-size-and-optimization) describes the controls and sampling.
-
-The earlier Dense validation result determined our primary checkpoint, epoch 7. Each model had received exactly 693 updates. Moving from 24 to 40 works improved SHS validation MRR by 0.0194 and Covers80 MRR by 0.0271. The direction was consistent across all three seeds on both collections. On Covers80, the larger training set put the correct song first on **47 more queries per run** on average. The gain was 2.94 percentage points, with a paired 95% interval of 1.96 to 3.88 points.
-
-| Training works | SHS R@1 | SHS R@10 | SHS MRR | Covers80 R@1 | Covers80 R@10 | Covers80 MRR |
-|---:|---:|---:|---:|---:|---:|---:|
-| 24 | 32.11% | 58.67% | 0.4071 | 45.13% | 65.63% | 0.5212 |
-| 28 | 33.22% | 59.89% | 0.4184 | 46.15% | 66.17% | 0.5324 |
-| 32 | 31.67% | 60.44% | 0.4095 | 47.04% | 67.58% | 0.5407 |
-| 36 | 34.00% | 59.89% | 0.4213 | 47.69% | 67.23% | 0.5453 |
-| 40 | 33.67% | 60.00% | 0.4265 | 48.06% | 67.29% | 0.5484 |
-
-![SHS validation and Covers80 MRR by number of training works after seven and thirty epochs.](results/scaling/scaling.png)
-
-*Figure 7. Each point averages three independent runs. Error bars give the sample standard deviation over seeds. The paired intervals in the text resample whole query works, holding the seeds and gallery fixed.*
-
-The gain from the last four works was smaller. At epoch 7, Covers80 R@1 increased by 0.38 points from 36 to 40 works, with an interval from −0.31 to +1.04 points. This leaves the size of the next gain uncertain. Each added work also brought its recordings, so the experiment measures expanding the repertoire together with its performances.
-
-### 10.1 What the weights reveal
-
-We measured the size of each update relative to the previous epoch with the Frobenius norm of the matrix difference divided by the previous matrix norm. At epoch 7, this was 12.21% for 24 works and 12.22% for 40. By epoch 30 the values were still close at 10.04% and 10.26%. Very similar changes in the matrix accompanied different retrieval outcomes.
-
-![Training loss, validation loss, validation MRR, gradient norm and two weight displacement measures over 30 epochs.](results/scaling/dynamics.png)
-
-*Figure 8. Training loss fell across all sizes. With 24 works, the validation loss began to rise while the training loss continued falling. The bottom panels show why weight movement alone gave little guidance about generalization.*
-
-| Works | Epoch | Training loss | SHS validation loss | SHS MRR | Covers80 R@1 | Covers80 R@10 | Covers80 MRR |
-|---:|---:|---:|---:|---:|---:|---:|---:|
-| 24 | 7 | 1.395 | 1.937 | 0.4071 | 45.13% | 65.63% | 0.5212 |
-| 24 | 30 | 1.107 | 2.032 | 0.3941 | 42.98% | 63.33% | 0.5013 |
-| 40 | 7 | 1.451 | 1.848 | 0.4265 | 48.06% | 67.29% | 0.5484 |
-| 40 | 30 | 1.268 | 1.855 | 0.4348 | 48.65% | 68.04% | 0.5565 |
-
-With 24 works, every seed lost first-place hits on Covers80 between epochs 7 and 30. The mean drop was 2.15 points, consistent with overfitting. With 40 works, R@1 rose 0.58 points over the same period, with an interval of −0.44 to +1.60 points. Most of the wider separation at epoch 30 came from the loss of accuracy in the 24-work runs.
-
-### 10.2 Implications for expanding SHS
-
-Expanding beyond 40 works merits a larger trial. A useful next comparison would use 100, 200 and 500 title-filtered works and an independent validation gallery. Keep a matched update budget and check the effect of additional training separately. Only ten works supplied validation queries here. The transfer check used Covers80, which also informed earlier design choices. Both evaluations included one relevant recording per query. With several relevant versions in the gallery, first-hit recall and reciprocal rank would use the earliest relevant version.
-
-The [per-epoch log](results/scaling/training.csv), [scores by seed](results/scaling/by_seed.csv), [summary](results/scaling/summary.csv) and [paired comparisons](results/scaling/paired.csv) cover all sizes. We checked the parameter changes against 450 saved matrices and recomputed scores from 135,000 [SHS validation ranks](results/scaling/validation_ranks.csv.gz) and 48,000 [Covers80 ranks](results/scaling/covers80.csv.gz). A separate [CPU replay](results/scaling/audit.csv) reproduced the target ranks, first-place predictions and winning intervals for 24 sampled Covers80 searches.
-
-## 11. CoverHunter on the same five-second queries
-
-How much of our advantage comes from giving the search engine a chance to match a short passage? We ran the [published CoverHunter checkpoint](https://github.com/Liu-Feng-deeplearning/CoverHunter/tree/8ab82d040f779195ff652afbc624aa3fce2ea6b0#evaluation) with its standard block settings and four adaptations. Every row below uses the same 1,600 five-second queries. Each ranks 80 recordings from the opposite side of Covers80, with exactly one correct performance and no copy of the query recording.
-
-| System | R@1 | R@5 | R@10 | MRR |
-|---|---:|---:|---:|---:|
-| **Dense, title-filtered SHS, three-run mean** | **49.81%** | 62.54% | 69.56% | **0.5662** |
-| Dense, exported seed 42 | 49.31% | 62.75% | 69.81% | 0.5636 |
-| Dense, all eligible SHS works, three-run mean | 51.19% | 64.54% | 70.96% | 0.5807 |
-| Frozen C-L9, same calibration | 35.81% | 50.13% | 59.25% | 0.4353 |
-| CoverHunter, padded query against 135 s blocks | 3.00% | 9.75% | 17.69% | 0.0918 |
-| CoverHunter, direct query against 135 s blocks | 3.88% | 12.31% | 21.94% | 0.1058 |
-| CoverHunter, repeated query against 135 s blocks | 5.69% | 17.56% | 27.44% | 0.1323 |
-| CoverHunter, direct five-second windows on both sides | 20.88% | 36.81% | 48.63% | 0.3009 |
-| CoverHunter, repeated five-second windows on both sides | 22.56% | 40.88% | 49.88% | 0.3230 |
-
-**Reference length mattered.** Holding the repeated query fixed, replacing 135-second reference blocks with repeated five-second windows raised CoverHunter R@1 from 5.69% to 22.56%. Each repeat uses the same audio evidence. The local search also covers the ends of recordings that the published block rule skips, so the gain combines shorter context and wider coverage. With the direct input, the same change raised R@1 from 3.88% to 20.88%.
-
-**The gap remained after that change.** The strongest CoverHunter adaptation ranked the target first 361 times. The three title-filtered Dense runs averaged 797 first-place hits, a difference of 436 per 1,600 queries. The paired R@1 difference was **27.25 percentage points** with a 95% interval of **22.79 to 31.58**. R@10 improved by 19.69 points with an interval of 15.48 to 23.77. MRR improved by 0.2432 with an interval of 0.2034 to 0.2821. These descriptive intervals resample works and use unrounded scores. All five CoverHunter settings and earlier design decisions used this familiar collection. The all-works result includes potential training overlap, so we use the title-filtered comparison throughout.
-
-For the deployed seed-42 model, both methods ranked the correct version first on 282 queries. Dense alone succeeded on 507, the strongest CoverHunter adaptation alone succeeded on 79 and both missed on 732. This overlap leaves room to study whether their scores provide complementary information.
-
-![Recall at ranks one through ten and the R@1 difference for each of 80 works.](results/coverhunter/comparison.png)
-
-*Figure 9. Dense led the strongest CoverHunter adaptation on 71 works, tied on three and trailed on six. Each work contributes ten excerpts in each direction. The Dense curve averages the three runs without combining their predictions.*
-
-**Whole recordings give a different result.** With full recordings as inputs on both sides, CoverHunter placed the correct performance first for 147 of 160 queries (91.88% R@1, 96.88% R@10, 0.9394 MRR). This separate check demonstrates that the published model can recognize covers in these galleries when it has long context. The five-second results support our choice of retrieval pipeline for short excerpts. They leave whole-song comparisons, the contribution of each encoder and the accuracy of predicted playback positions open.
-
-The [protocol](docs/benchmark.md#coverhunter-comparison) gives preprocessing and evaluation details. The [metrics](results/coverhunter/metrics.csv), [query rankings](results/coverhunter/rankings.csv.gz) and [paired differences](results/coverhunter/paired.csv) contain all five settings. Across the searches using the published reference blocks, our maximum absolute cosine difference from the upstream scorer was below 0.000001 and every first choice agreed. The frozen MERT run and six Dense reruns reproduced all 11,200 archived target ranks and first choices.
-
-## 12. System architecture and implementation
-
-### 12.1 A browser, a local service and a shared search engine
+### 4.1 A browser, a local service and a shared search engine
 
 The listener makes two different requests. **Search** asks where a phrase occurs in the current collection. **Add music** changes what future searches can find. The first operation needs five seconds of audio and a ready gallery. The second needs a full recording, a durable copy and a way to publish new vectors without interrupting a search halfway through a song.
 
 ![The browser enters through the HTTP service and Library. The search CLI enters at SearchEngine. Storage and Database manage persistent state. Encoder and SearchGpu perform inference.](docs/figures/architecture.png)
 
-*Figure 10. Main runtime dependencies. Arrows point from callers to the components they use. Both entry points use the same scoring code. The CLI opens the database selected on its command line.*
+*Figure 5. Main runtime dependencies. Arrows point from callers to the components they use. Both entry points use the same scoring code. The CLI opens the database selected on its command line.*
 
 [apps/server.cc](apps/server.cc) constructs one Library, then calls Serve. One C++ process serves the compiled web page, runs inference and opens DuckDB as an embedded library. All connected tabs share the same working collection. The application can rank a recording from its vectors even if the corresponding audio file is unavailable for playback.
 
 The unit of retrieval is a **recording**. A work can have several performances with different timing. Keeping each recording separate lets the result carry a precise file identifier and a time interval in that file. The work label connects versions for training and evaluation.
 
-### 12.2 Entry points and module boundaries
+### 4.2 Entry points and module boundaries
 
-The four executables in [apps](apps/CMakeLists.txt) select inputs, parse options with CLI11 and call into [modules](modules/CMakeLists.txt). Each module keeps its public declarations, implementations, build target and available tests together. The following paths give a reading order from the user interface down to the numerical code.
+The [applications](apps) parse arguments and call into [modules](modules/CMakeLists.txt). Each module keeps its declarations, implementation, build target and tests together. The offline preparation tools are separate from the web service.
 
 | Entry point | Main function | Responsibility |
 | --- | --- | --- |
@@ -342,39 +129,41 @@ The four executables in [apps](apps/CMakeLists.txt) select inputs, parse options
 | music_search search | SearchEngine::Search | Rank a clip from a local file |
 | music_search benchmark | BenchmarkCovers80 | Evaluate two fixed galleries |
 | music_search_encode | EncodeCovers80 | Cache reference views and queries |
-| music_search_train | Refit | Learn a metric on SHS features |
+| music_search_prepare | [DecodeM4a](modules/training/decode.cc) | Decode SHS audio and extract new five-second blocks |
+| music_search_pack | [PackTraining](modules/training/pack.cu) | Fit SHS statistics and store normalized frames as INT4 |
+| music_search_train | Refit | Train the dense matrix from the identity |
 
 **Presentation and requests.** [main.tsx](web/src/main.tsx) owns the selected clip, pending request and results. [Query.tsx](web/src/Query.tsx) handles recording and cropping. [Results.tsx](web/src/Results.tsx) controls excerpt and full-track playback. [Library.tsx](web/src/Library.tsx) browses the collection and follows import jobs. [server.cc](modules/server/server.cc) translates HTTP into typed calls, serializes JSON and logs failures through spdlog.
 
 **State and persistence.** [Library](modules/library/library.h) coordinates readers and writers. [Storage](modules/library/storage.cc) owns paths, file copies and cleanup. [Database](modules/database/database.cc) wraps the DuckDB C API. [index.cc](modules/retrieval/index.cc) gives those rows their musical meaning by reconstructing a timeline for each recording. Keeping these roles separate lets the CLI read a fixed index without creating a working library.
 
-**Scoring.** [SearchEngine](modules/retrieval/search.cc) holds an Encoder and a replaceable Gallery. The [audio module](modules/audio/encoder.cc) owns the ONNX session. The [CUDA module](modules/cuda/gpu.cu) owns device buffers and the cuBLAS handle. [common](modules/common/constants.h) defines the sample rate and tensor dimensions, while [Metric](modules/common/metric.h) groups the per-coordinate means, standard deviations and optional weights.
+**Scoring.** [SearchEngine](modules/retrieval/search.cc) holds an Encoder and a replaceable Gallery. The [audio module](modules/audio/encoder.cc) owns the ONNX session. The [CUDA module](modules/cuda/gpu.cu) owns device buffers and the cuBLAS handle. [common](modules/common/constants.h) defines the sample rate and tensor dimensions, while [Metric](modules/common/metric.h) groups the per-coordinate means, standard deviations and dense weights.
 
 **Experiments.** [io](modules/io/npz.cc) reads feature archives and checkpoints. [training](modules/training/trainer.cu) learns a transformation and [evaluation](modules/evaluation/benchmark.cc) measures rankings. They share the alignment code with the service. A deployed service can load a prepared database and model without reading the training corpus or the query cache.
 
 **Build boundary.** The [Dockerfile](Dockerfile) separates the Node frontend build, CUDA development tools and runtime image. [Make](Makefile) runs CMake and Ninja in the development container. The development preset targets the local GPU. The release build compiles for several GPU architectures. The host still supplies the NVIDIA driver and GPU access.
 
-### 12.3 Following a five-second request
+### 4.3 Following a five-second request
 
-Listeners can record themselves humming or playing an instrument, or open a clip they already recorded. For longer inputs they can select any five consecutive seconds. The WaveSurfer region and the slider share one start position, clamped between zero and the duration minus five seconds. [sliceWav](web/src/audio.ts) rounds this position to a sample offset and copies five seconds from the mono buffer. At 48 kHz that yields 240,000 samples. Previewing or moving the selection leaves the collection unchanged.
+Listeners can record audio or open an existing file and select five consecutive seconds. The waveform region and slider share a start time. [sliceWav](web/src/audio.ts) converts that time to a sample offset and saves the five-second mono selection as WAV.
 
 ![The browser posts a WAV clip. Serve decodes it. Library locks the search engine for inference. Playback follows a separate request for the chosen recording.](docs/figures/query-flow.png)
 
-*Figure 11. One search and a subsequent playback request. The green activation marks access to the shared engine. Playback uses the file identified by the hit and can proceed without another inference.*
+*Figure 6. One search and a subsequent playback request. The green activation marks access to the shared engine. Playback uses the file identified by the hit and can proceed without another inference.*
 
-**Input contract.** POST /api/search accepts a WAV body or one audio part within the 2 MiB request limit. [ReadQueryWav](modules/audio/query.cc) reads from memory with libsndfile and requires exactly five seconds of mono 16-bit PCM at 8–192 kHz. A malformed clip receives HTTP 400. An oversized request receives 413. The query stays out of the library.
+The browser sends the clip to `POST /api/search`. [ReadQueryWav](modules/audio/query.cc) decodes and checks the input in memory using libsndfile. The service returns up to ten hits, each with recording details, a score, an interval and a playback URL. Selecting a hit requests the recording separately and seeks to the suggested start. The query stays out of the library.
 
-**Response contract.** The server returns up to ten hits. Each includes the recording ID, labels, score, start and end in seconds, playback availability and an audio URL. The elapsed_ms field starts after WAV decoding and includes the wait for the engine. Browser decoding, network transfer and playback fall outside this measurement. Selecting a hit requests audio separately and seeks to its predicted start.
+### 4.4 From samples to a ranked interval
 
-### 12.4 From samples to a ranked interval
+**Encoding.** [Encoder::Query](modules/audio/encoder.cc) uses [soxr](modules/audio/audio.cc) to resample the five seconds at 24 kHz. It appends 80 zeros to the resulting 120,000 samples to match the exported ONNX model, which returns a tensor of shape `[1, 75, 1024]`.
 
-**Encode one query.** [Encoder::Query](modules/audio/encoder.cc) resamples the selected samples to 24 kHz with [soxr](modules/audio/audio.cc). It appends 80 zeros to the resulting 120,000 samples to satisfy the exported model input. The session checks for shape [1, 120080] on input and [1, 25, 1024] on output. Each row of the result represents a 200 ms step. The 80 extra samples supply model context and do not extend the reported query.
+**Fusion.** For a 12-second recording, Encoder::Views takes 12 windows starting at seconds 0 through 11, padding partial windows with zeros. SearchGpu::Fuse aligns the 900 frame vectors by time and discards frames beyond the recording, leaving 180 time positions.
 
-**Prepare a reference.** Encoder::Views resamples the whole recording once, advances by one second and zero-pads incomplete windows at the end. For a recording lasting exactly 12 seconds this produces 12 windows, or 300 frame observations. SearchGpu::Fuse keeps just 60 time positions. At 7.4 seconds, for example, the windows beginning at seconds 3 through 7 all contribute to frame 37.
+**Feature transformation.** Normalize standardizes each frame and scales it to unit length. Merge sums reference vectors at each timestamp. Normalizing the sum gives the same result as normalizing their mean. We apply the same 1,024 × 1,024 matrix to the query and fused reference frames, then normalize again.
 
-**Compare like coordinates.** The Normalize kernel applies the saved Z-score and unit-length normalization to each view. Merge sums the aligned views, then another normalization removes the scale factor that an explicit average would introduce. The query already has one view. Both branches apply the same learned transformation and normalize again for the deployed Dense model.
+**Quantization.** [Pack](modules/cuda/quantize.cuh) divides the 1,024 coordinates into 16 groups of 64. Each group uses a scale equal to its largest absolute value divided by seven, stored in FP16. We round each scaled coordinate to an integer from −7 to 7 and pack two codes per byte. A frame needs 512 bytes for codes and 32 for scales. We apply this step to both sides and restore unit length after unpacking.
 
-**Align inside one recording.** [Dtw::Run](modules/cuda/gpu.cu) forms a 25 by F dot-product matrix for one query against F stored frames using cuBLAS. The [Align kernel](modules/cuda/alignment.cu) assigns one CUDA block to each query and recording pair. Offsets keep paths inside that recording. Three rows of costs, origins and path lengths suffice for the steps in Section 6. The widest path advances 48 columns across 24 steps, so adjacent 512-column tiles overlap by 48.
+**Alignment.** [SearchGpu::Search](modules/cuda/gpu.cu) keeps the full gallery on the GPU in INT4. It reuses a 32 MiB buffer to unpack reference frames for cuBLAS, which uses FP16 operands and FP32 accumulation. Each query yields a 75 × F matrix of dot products across F reference frames. The [Align kernel](modules/cuda/alignment.cu) processes each recording separately and accumulates path costs in double precision.
 
 **Select and rank.** For each endpoint the recurrence retains a minimum-total-cost path. Its score is one minus cost divided by path length. The best score wins, with ties going to the earliest endpoint. RankMatches then orders recordings by descending score and resolves equal scores by gallery position. For N recordings, partial sorting selects the first K in O(N log K) comparisons. Evaluation requests the complete ordering to recover the target rank. [SearchEngine::Search](modules/retrieval/search.cc) converts frame indices to seconds when it constructs each hit.
 
@@ -389,29 +178,29 @@ for (size_t i : order) {
 return hits;
 ```
 
-**Worked example.** In the [query grid](assets/queries.csv), region 1 of Annie Lennox's recording 00_1 begins at sample 751,984, or 46.999 seconds at 16 kHz. In the [saved predictions](results/native/filtered.csv), Procol Harum's 00_2 ranks first with score 0.29446. Its interval covers frames [222, 245), or [44.4, 49.0) seconds after division by five. A 4.6-second match is legal for a five-second query. The rank confirms the work identity. Listening or a human annotation would be needed to verify the phrase.
+**Example.** A match from frame `666` up to but excluding `735` starts at 44.4 seconds and ends at 49.0 seconds. The passage lasts 4.6 seconds because DTW allows the two performances to differ in tempo.
 
-### 12.5 How an index becomes a gallery
+### 4.5 How an index becomes a gallery
 
 The [build command](apps/search.cc) accepts cached Covers80 views or a folder of recordings. BuildIndex compares source hashes with existing rows, encodes changed inputs and reuses unchanged sequences. A missing input stops a folder refresh unless the caller explicitly requests pruning. The settings row binds the result to a feature pipeline, an encoder and a metric checkpoint.
 
 ![Logical schema of the working library. One work has multiple recordings, each with an ordered set of frame vectors. Settings describes the collection.](docs/figures/schema.png)
 
-*Figure 12. Logical relationships in a managed DuckDB file. The seed takes its display title from works. The working copy adds a per-recording title and the seed_files count. The application checks the relationships when loading the gallery.*
+*Figure 7. Logical relationships in a managed DuckDB file. The seed takes its display title from works. The working copy adds a per-recording title and the seed_files count. The application checks the relationships when loading the gallery.*
 
-**Write in chunks.** Database::WriteFrames uses a DuckDB appender. Each row carries a recording ID, a zero-based frame index and a fixed-width array of 1,024 floats. The name column points to audio on disk. Titles and artists help the listener browse and play results. The alignment uses the vectors and recording boundaries.
+**Writing a recording.** Database::WriteFrames stores the ordered frames of one recording in a single DuckDB BLOB, keyed by recording ID. The file path, title, artist and frame count stay in the catalog. The audio remains on disk.
 
-**Restore chronology.** LoadIndex chooses the catalog order, accumulates frame counts into offsets and streams the embedding rows. For two recordings with 40 and 60 frames, the offsets are [0, 40, 100]. Frame 7 of the second recording goes to row 47 even if DuckDB returns it first. The loader checks types, nulls, bounds, duplicate positions, missing frames and finite values before publishing a gallery.
+**Restoring chronology.** LoadIndex sums the frame counts to obtain recording boundaries. For recordings with 120 and 180 frames, the offsets are [0, 120, 300]. The second recording always starts at row 120, regardless of the order in which DuckDB returns the records. We check IDs, byte counts, scales and codes before uploading the vectors.
 
 **Keep one runtime view.** An Index temporarily holds the host arrays. The Gallery constructor transfers the frame bank to SearchGpu and retains the catalog in host memory. Subsequent searches reuse this bank. The database is opened for loading or updates. Each query can score the whole collection without running SQL over the embeddings.
 
-### 12.6 Publishing a library update
+### 4.6 Publishing a library update
 
 The server opens a read-only seed at data/music.duckdb when it initializes a new library. It copies the database and available audio into data/library. On later starts it reopens the working database and recovers committed log entries. A file lock on the library marker prevents two server processes from managing the same directory at once.
 
 ![The importer stages accepted recordings in one transaction, builds a replacement gallery, commits and publishes it, or rolls back if preparation fails.](docs/figures/library-update.png)
 
-*Figure 13. An import with at least one new recording. A batch of duplicates or rejected files skips the rebuild. File cleanup follows the catalog that remains active.*
+*Figure 8. An import with at least one new recording. A batch of duplicates or rejected files skips the rebuild. File cleanup follows the catalog that remains active.*
 
 **Why prepare before committing?** An upload may fit on disk while the GPU lacks space for a second gallery. [Library::Commit](modules/library/library.cc) reads the open transaction and prepares the replacement before taking both publication locks. If preparation fails, disconnecting rolls back the transaction. The old gallery stays searchable. After a successful commit, Replace moves the prepared gallery into the engine.
 
@@ -425,36 +214,71 @@ engine_.Replace(std::move(gallery));
 
 **Files have a separate lifetime.** DuckDB cannot roll back filesystem changes. [Storage::Collect](modules/library/storage.cc) keeps referenced files and removes only recognized temporary or unreferenced managed audio. It also runs on startup, so a stop between moving a file and committing the corresponding row need not leave it behind permanently.
 
-### 12.7 Concurrency, API behavior and cost
+### 4.7 Library management and resource use
 
-**Read paths.** GET /api/health returns the catalog size. GET /api/recordings takes a snapshot, filters by title or artist and sorts before returning a page of 12. A single recording or its audio uses FindTrack, a binary search on the managed catalog ordered by ID. Only the matching Track is copied. AudioPath checks that a file resolves inside the audio root before byte-range playback.
+**Browsing and importing.** Listeners can search the catalog by title or artist. A background import job checks for duplicate content and reads title and artist tags through libsndfile. The browser polls for progress. Each new recording initially gets a separate work ID because a shared title alone cannot establish a cover relationship.
 
-**Import.** POST /api/recordings accepts up to 32 files totaling 80 MiB. Each MP3, WAV, FLAC or Ogg recording must last between five seconds and 15 minutes. Imports starts one background job, returns HTTP 202 and exposes its progress at GET /api/jobs/{id}. The server retains the latest job in memory. Its processed count can reach the file total while the gallery is still being prepared.
+**Editing, deleting and resetting.** Editing a title or artist updates the database and the in-memory catalog. Deletion removes the recording and its vectors and cleans up unreferenced audio. After confirmation, a reset rebuilds the working copy from the seed library and discards previous additions, deletions and edits.
 
-The worker detects byte-identical files by content hash. It reads title and artist tags through libsndfile and falls back to the filename for an absent title. Each unique upload initially gets its own work ID. The application cannot infer a verified cover relationship from tags. Invalid inputs produce per-file errors. A failure during publication aborts the batch.
+**Concurrency and cost.** A writer lock serializes updates. The GPU lock covers one search or one recording at a time, so a search can run between songs in a batch import. The 600,658 packed frames occupy 311.6 MiB of GPU memory. Adding a track requires encoding only that track, but an update temporarily holds both galleries. Each search scans every frame.
 
-**Edits and recovery.** PATCH /api/recordings/{id} updates labels in DuckDB and in memory without encoding. DELETE on the same route removes frames and metadata, drops unreferenced works and refreshes the gallery. POST /api/library/reset requires explicit confirmation. Storage stages a fresh seed copy, checks the number of available seed files and prepares the gallery before renaming the staged database into place. Reset discards user edits and additions.
+### 4.8 Training and evaluation code
 
-**Lock scope.** A writer mutex serializes changes. The catalog mutex protects metadata, and the GPU mutex covers a search or the encoding of one uploaded recording. A search can wait for that recording. Both locks cover publication. Other HTTP writes receive 409 during an active import. A same-origin check and a custom write header protect the local interface. A public multi-user service would also need authentication and separate access controls.
+The offline [decoder](modules/training/decode.cc) reads M4A audio directly from SHS Parquet files with [FFmpeg](https://ffmpeg.org/download.html). We estimate the mean and standard deviation of each coordinate from the training frames. Before training, we normalize and pack the inputs as INT4. [LoadWorks](modules/training/shs.cc) groups the recordings by work. [SampleEpoch](modules/training/sampling.cc) draws a five-second query and a different performance as its positive.
 
-**Resource cost.** The 200,163 seed frames occupy 819,867,648 bytes (781.9 MiB) as float vectors. One 25-row similarity matrix adds about 19.1 MiB. Model memory, temporary buffers and the previous gallery during refresh add to this total. Only the added recording needs encoding. Refresh still reloads the bank, and each query still scans every frame. The server now hashes the 241.4 MiB encoder once when it opens and checks that identity on each refresh. This avoids rereading the model for every edit that changes membership.
+[Refit](modules/training/trainer.cu) starts the dense matrix at the identity. Each step compares the positive with the five highest-scoring negatives in a batch of 24 works. We unpack the inputs for mixed-precision matrix multiplication and keep the weights and Adam states in FP32. MERT stays frozen.
 
-### 12.8 Training, evaluation and verification
-
-**Offline learning.** [LoadWorks](modules/training/shs.cc) groups cached SHS features by work. The filtered pool contains 1,165 recordings of 50 works. The full pool contains 2,400 recordings of 116 works. [SampleEpoch](modules/training/sampling.cc) draws 24 distinct works per batch, choosing an active query window and a positive version, preferably by a different performer. The SHS cache uses non-overlapping blocks. The deployed reference builder uses the overlapping views in Section 5.
-
-[Refit](modules/training/trainer.cu) estimates per-coordinate statistics, starts the Dense matrix at the identity and runs the shared DTW scorer. Mine keeps the positive and five hard negatives. Trace reconstructs their selected paths, checks the scores and supplies frame pairs for the gradient. Adam updates the matrix while MERT stays fixed. A new checkpoint needs a compatible index because the stored frames already include the transformation.
-
-**Fixed evaluation.** [EncodeCovers80](modules/evaluation/encode.cc) can generate cached reference views and crops. [BenchmarkCovers80](modules/evaluation/benchmark.cc) checks the catalog and sample offsets, selects the 80 opposite-side candidates and scores ten queries per source. Reversing the sides gives 1,600 queries. A web search can retrieve its own source, so the web results cannot stand in for this benchmark.
-
-**Reproduction.** Running make benchmark with the distributed title-filtered seed-42 database gives 789 first choices, R@1 of 49.31%, R@5 of 62.75%, R@10 of 69.81% and MRR of 0.5636. The abstract averages three runs. After the code changes, all 1,600 prediction rows matched the archived C++ output byte for byte, including scores and intervals. The [native comparison](results/native/README.md) separates fixed-feature reproduction from fresh audio encoding.
-
-Holding features and checkpoints fixed reproduced all 12,800 target ranks, first choices and intervals across two controls and six Dense runs. Encoding the 160 MP3s again shifted 30 of 3,200 target ranks by one place. Three first choices switched between incorrect candidates. Every hit decision at ranks 1, 5 and 10 stayed the same.
+[EncodeCovers80](modules/evaluation/encode.cc) stores temporary features during indexing. [BenchmarkCovers80](modules/evaluation/benchmark.cc) encodes the fixed five-second crops directly from the source MP3s or reads the cached crops. It searches only the opposite recording set. We verified that both paths produced identical [per-query rankings and playback intervals](results/pool5_int4/rankings.csv).
 
 **Checks on implementation changes.** The [database tests](modules/database/database_test.cc) exercise shuffled rows and malformed inputs. The [ranking tests](modules/retrieval/retrieval_test.cc) compare the selected prefix with a full stable ordering, including ties. The [CUDA tests](modules/cuda/cuda_test.cc) place a match across a tile boundary. The [library tests](modules/library/library_test.cc) use a temporary collection to check restart, deletion and failed resets. [Browser tests](web/tests) cover the path from selecting a clip to listening to a result.
 
-## 13. Conclusion
+## 5. Experiments and evaluation
 
-For the listener who cannot name a familiar tune, hearing the matching phrase is a direct way to check a suggested song. Keeping the five seconds in order lets us offer both a ranked recording and a place to start listening. The strongest evidence concerns the first part of that task. With the encoder, reference windows and alignment rule held fixed, learning a dense transformation raised first-place recall by 14.00 percentage points over the frozen baseline on the title-filtered comparison. That amounts to 224 additional correct first choices per 1,600 queries on average.
+### 5.1 What counts as a correct result?
 
-A useful next study would compare three kinds of query. Listeners could hum a phrase from memory, play it on an instrument of their choice or record a short clip while the song is playing. For each group we would measure how often the correct song appears in the top ten. Annotators could mark every occurrence of the phrase in the target recording, including repeated choruses. We could then check how often the suggested interval overlaps a marked passage for each type of query.
+**Training set.** In our earlier experiment with 25 frames per query, excluding works whose titles matched Covers80 left 1,165 recordings of 50 works. Using the full [SHS100K-A2A subset](https://huggingface.co/datasets/Wissam42/SHS100K-A2A/tree/c03fd2822b509053a25b42b8cbdbd582e683e736) gave us 2,400 recordings of 116 works. Across [three runs per setting](results/rank_study/by_seed.csv), the full set improved R@1 by 1.38 percentage points and R@10 by 1.40 points. The difference was modest. We chose the full subset for the web application to expose the model to more performances.
+
+**Current run.** We trained the 75-frame model once on all 2,400 recordings. We recomputed the SHS statistics and trained Dense for seven epochs with seed 42. SHS uses non-overlapping five-second blocks. The reference collection uses a one-second hop. Works in the test collection may also appear in training, so these results describe deployment on this collection.
+
+**Testing.** [Covers80](https://www.ee.columbia.edu/~dpwe/LabROSA/projects/coversongs/covers80/) contains two recordings of each of 80 works. We sampled ten active, non-overlapping five-second clips from each recording. Each clip searched the 80 recordings on the opposite side. Searching in both directions gave 1,600 queries. Each search excluded the source recording and had exactly one relevant candidate, the other version of the work.
+
+R@1 is the fraction of queries for which the correct version ranks first. R@5 and R@10 measure how often it appears in the first five and ten results. Mean reciprocal rank (MRR) averages the reciprocal of the correct version's rank, giving more credit to earlier hits.
+
+### 5.2 Results for five-second queries
+
+All systems use the same five-second queries and 80 candidates per query. The earlier 25-frame results provide context for the current 75-frame system. For CoverHunter, repetition reuses the same five seconds of features.
+
+| System | R@1 | R@5 | R@10 | MRR |
+|---|---:|---:|---:|---:|
+| Earlier C-L9, 25 frames, filtered calibration | 35.81% | 50.13% | 59.25% | 0.4353 |
+| Earlier Dense, 25 frames, filtered, three-run mean | 49.81% | 62.54% | 69.56% | 0.5662 |
+| Earlier Dense, 25 frames, full, three-run mean | 51.19% | 64.54% | 70.96% | 0.5807 |
+| Earlier C++ Dense refit, 25 frames, full, seed 42 | 52.88% | 64.88% | 71.00% | 0.5926 |
+| **Web model, 75 frames, full, seed 42, INT4** | **57.50%** | **68.50%** | **74.94%** | **0.6336** |
+| CoverHunter, padded query against 135 s blocks | 3.00% | 9.75% | 17.69% | 0.0918 |
+| CoverHunter, direct query against 135 s blocks | 3.88% | 12.31% | 21.94% | 0.1058 |
+| CoverHunter, repeated query against 135 s blocks | 5.69% | 17.56% | 27.44% | 0.1323 |
+| CoverHunter, direct five-second windows on both sides | 20.88% | 36.81% | 48.63% | 0.3009 |
+| CoverHunter, repeated five-second windows on both sides | 22.56% | 40.88% | 49.88% | 0.3230 |
+
+**How much does learning help?** In the earlier title-filtered comparison, Dense ranked the correct version first on 224 more queries out of 1,600 on average. The encoder, normalization statistics and alignment rule were the same.
+
+**Do shorter windows help CoverHunter?** With the same repeated query, replacing 135-second reference blocks with repeated five-second windows raised R@1 from 5.69% to 22.56%. Local windows also covered parts of recording tails omitted by the original blocking rule.
+
+![Recall at ranks one through ten and the R@1 difference for each of 80 works.](docs/figures/comparison.png)
+
+*Figure 9. Earlier 25-frame comparison. The title-filtered Dense model led the strongest CoverHunter adaptation on 71 works, tied on three and trailed on six. Each work contributes ten excerpts in each direction. The Dense curve averages three runs.*
+
+With full recordings on both sides, CoverHunter ranked the correct performance first in 147 of 160 searches, reaching 91.88% R@1. Our comparison of the two systems applies only to five-second queries.
+
+### 5.3 Scope of the results
+
+The web model ranked the correct version first **920 times**, compared with 846 for the [earlier full-subset C++ refit](results/native/refit_all.csv). It placed the correct version in the top ten 1,199 times, up from 1,136. The 160-recording DuckDB file shrank from 678.5 to 313.8 MiB. The [run record](results/pool5_int4/README.md) separates the database size from the memory used by the vectors. The two runs changed the time resolution, numerical precision and feature preparation together. The comparison measures the combined effect.
+
+We used Covers80 during system design. This experiment measures song retrieval across performances. Establishing how often playback begins at the requested phrase would require annotations of corresponding passages.
+
+## 6. Conclusion and future work
+
+For a listener who remembers only a few seconds, a shortlist of playable passages offers a practical way to check a song. In our cross-version evaluation, the correct recording ranked first on more than half the queries and appeared in the top ten on nearly three out of four. Keeping events in order lets the listener start at the most likely match.
+
+We plan to evaluate humming from memory, instrumental performances and short recordings made on the spot separately. With human annotations of corresponding phrases, we could answer both questions from the introduction. Did the system find the right song? Did it take the listener to the line they wanted to hear?

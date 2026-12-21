@@ -251,5 +251,5 @@
 <rect x="280.00" y="270.00" width="17.00" height="17.00" rx="2" fill="#5AADA4"/>
 <text x="308.00" y="286.00" font-size="19" text-anchor="start" font-weight="400" fill="#173751">五秒上下文</text>
 <rect x="494.00" y="270.00" width="17.00" height="17.00" rx="2" fill="#E68035"/>
-<text x="522.00" y="286.00" font-size="19" text-anchor="start" font-weight="400" fill="#173751">五个窗口中同一帧（200 毫秒）</text>
+<text x="522.00" y="286.00" font-size="19" text-anchor="start" font-weight="400" fill="#173751">同一时间段（含三帧）</text>
 </svg>
