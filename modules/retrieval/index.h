@@ -19,11 +19,11 @@ struct Index {
   std::vector<PackedFrame> frames;
 };
 
-void BuildIndex(const std::filesystem::path& path, const std::string& method,
+void BuildIndex(const std::filesystem::path& path, const std::filesystem::path& checkpoint,
                 const std::filesystem::path& features, const std::filesystem::path& model,
                 std::vector<Track> tracks);
 void RemoveRecording(Database& db, const std::string& id);
 Index LoadIndex(Database& db, const std::string& encoder_hash);
-Index LoadIndex(const std::filesystem::path& path, const std::filesystem::path& model = {});
+Index LoadIndex(const std::filesystem::path& path, const std::filesystem::path& model);
 
 }  // namespace music_search

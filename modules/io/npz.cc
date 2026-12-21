@@ -58,7 +58,7 @@ void WriteArray(archive* file, std::string name, std::string shape, const T* dat
 
 }  // namespace
 
-Arrays ReadNpz(const std::filesystem::path& path, bool load_views) {
+Arrays ReadNpz(const std::filesystem::path& path) {
   std::unique_ptr<archive, decltype(&archive_read_free)> handle(archive_read_new(),
                                                                 archive_read_free);
   auto* file = handle.get();
@@ -71,7 +71,6 @@ Arrays ReadNpz(const std::filesystem::path& path, bool load_views) {
   int status;
   while ((status = archive_read_next_header(file, &entry)) == ARCHIVE_OK) {
     std::string key = std::filesystem::path(archive_entry_pathname(entry)).stem();
-    if ((!load_views && key == "views") || key == "sha256") continue;
     unsigned char prefix[kPrefixSize];
     ReadBytes(file, prefix, sizeof(prefix));
     Check(file, std::equal(kNpyV1Signature.begin(), kNpyV1Signature.end(), prefix));
@@ -122,27 +121,24 @@ void WriteNpz(const std::filesystem::path& path, Writer write) {
 
 void WriteMetric(const std::filesystem::path& path, const std::vector<float>& mean,
                  const std::vector<float>& stddev, const std::vector<float>& weights) {
+  const auto dim = std::to_string(kDim);
   WriteNpz(path, [&](archive* file) {
-    WriteArray(file, "mean", "1024,", mean.data(), mean.size());
-    WriteArray(file, "std", "1024,", stddev.data(), stddev.size());
+    WriteArray(file, "mean", dim + ",", mean.data(), mean.size());
+    WriteArray(file, "std", dim + ",", stddev.data(), stddev.size());
     const int64_t frames = kFrames;
     WriteArray(file, "query_frames", "", &frames, 1);
-    if (!weights.empty()) WriteArray(file, "weights", "1024, 1024", weights.data(), weights.size());
+    if (!weights.empty())
+      WriteArray(file, "weights", dim + ", " + dim, weights.data(), weights.size());
   });
 }
 
 void WriteFeatures(const std::filesystem::path& path, const std::vector<float>& views,
-                   int64_t frames, const std::vector<float>& queries,
-                   const std::vector<int64_t>& offsets) {
+                   int64_t frames) {
   const auto blocks = std::to_string(views.size() / kElements);
-  const auto crops = std::to_string(offsets.size());
   WriteNpz(path, [&](archive* file) {
-    WriteArray(file, "views", blocks + ", " + std::to_string(kFrames) + ", 1024", views.data(),
-               views.size());
+    WriteArray(file, "views", blocks + ", " + std::to_string(kFrames) + ", " + std::to_string(kDim),
+               views.data(), views.size());
     WriteArray(file, "frames", "", &frames, 1);
-    WriteArray(file, "queries", crops + ", " + std::to_string(kFrames) + ", 1024", queries.data(),
-               queries.size());
-    WriteArray(file, "offsets", crops + ",", offsets.data(), offsets.size());
   });
 }
 
@@ -161,10 +157,10 @@ void WriteBlocks(const std::filesystem::path& path, const std::vector<float>& fr
   auto half = std::make_unique<_Float16[]>(frames.size());
   for (size_t i = 0; i < frames.size(); ++i) half[i] = static_cast<_Float16>(frames[i]);
   WriteNpz(path, [&](archive* file) {
-    WriteArray(
-        file, "frames",
-        std::to_string(frames.size() / kElements) + ", " + std::to_string(kFrames) + ", 1024",
-        half.get(), frames.size());
+    WriteArray(file, "frames",
+               std::to_string(frames.size() / kElements) + ", " + std::to_string(kFrames) + ", " +
+                   std::to_string(kDim),
+               half.get(), frames.size());
     WriteArray(file, "eligible", std::to_string(active.size()) + ",", active.data(), active.size());
   });
 }

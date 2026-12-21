@@ -17,7 +17,7 @@ struct Arrays {
   std::vector<PackedFrame> packed;
 };
 
-Arrays ReadNpz(const std::filesystem::path& path, bool load_views = true);
+Arrays ReadNpz(const std::filesystem::path& path);
 void WriteMetric(const std::filesystem::path& path, const std::vector<float>& mean,
                  const std::vector<float>& stddev, const std::vector<float>& weights);
 void WritePacked(const std::filesystem::path& path, const std::vector<PackedFrame>& frames,
@@ -25,7 +25,6 @@ void WritePacked(const std::filesystem::path& path, const std::vector<PackedFram
 void WriteBlocks(const std::filesystem::path& path, const std::vector<float>& frames,
                  const std::vector<int64_t>& active);
 void WriteFeatures(const std::filesystem::path& path, const std::vector<float>& views,
-                   int64_t frames, const std::vector<float>& queries,
-                   const std::vector<int64_t>& offsets);
+                   int64_t frames);
 
 }  // namespace music_search

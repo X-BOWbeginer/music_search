@@ -1,2 +1,2 @@
-add_library(music_search_evaluation STATIC benchmark.cc encode.cc)
-target_link_libraries(music_search_evaluation PUBLIC music_search_common PRIVATE music_search_io music_search_retrieval spdlog::spdlog)
+add_library(music_search_evaluation STATIC benchmark.cc)
+target_link_libraries(music_search_evaluation PUBLIC music_search_common PRIVATE music_search_retrieval)

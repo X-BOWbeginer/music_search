@@ -217,9 +217,9 @@ Run the benchmark **in the Dev Container**. The bundle contains the complete sea
 make benchmark
 ```
 
-`make benchmark` prints aggregate metrics and overwrites `build/rankings.csv`. To rebuild the index for research, run `music_search_encode` to cache features in `local/research/covers80/features/`, then `music_search build` to write `local/research/covers80/music.duckdb`. Evaluate this copy with `music_search benchmark --database local/research/covers80/music.duckdb`.
+`make benchmark` encodes the five-second queries directly from the original MP3s. It prints aggregate metrics and overwrites `build/rankings.csv`. To rebuild the index for research, run `music_search_encode` to cache only the reference windows in `local/research/covers80/features/`, then `music_search build` to write `local/research/covers80/music.duckdb`. Evaluate this copy with `music_search benchmark --database local/research/covers80/music.duckdb`.
 
-Each of the 1,600 queries searches 80 recordings. The correct version ranked first for **927 queries** and in the top ten for **1,197**. See the [benchmark results](results/pool5_int4/README.md) and [per-query rankings and playback intervals](results/pool5_int4/rankings.csv).
+Each of the 1,600 queries searches 80 recordings. The correct version ranked first for **927 queries** and in the top ten for **1,197**. See the [project report](FINAL_REPORT.md#52-results-for-five-second-queries) for the comparison.
 
 ### 5. Refit the Dense metric
 
@@ -235,7 +235,7 @@ Evaluate the new weights against Covers80 using a separate research database.
 
 ```bash
 music_search_encode
-music_search build --method local/research/shs/refit.npz --database local/research/covers80/refit.duckdb
+music_search build --checkpoint local/research/shs/refit.npz --database local/research/covers80/refit.duckdb
 music_search benchmark --database local/research/covers80/refit.duckdb --output build/refit.csv
 ```
 
@@ -292,5 +292,5 @@ The [command-line programs](apps) and [web app](web) are the entry points. Each 
 | [server](modules/server) | Serve the web app, library API, search and audio playback. |
 | [io](modules/io) | Read catalogs and exchange features and weights in NPZ files. |
 | [training](modules/training) | Sample SHS recordings and train the similarity metric. |
-| [evaluation](modules/evaluation) | Encode and benchmark Covers80. |
+| [evaluation](modules/evaluation) | Evaluate five-second Covers80 queries and write their rankings. |
 | [common](modules/common) | Share feature dimensions, metric parameters and logging setup. |

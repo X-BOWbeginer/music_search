@@ -36,7 +36,6 @@ class SearchEngine {
  public:
   explicit SearchEngine(const std::filesystem::path& model) : encoder_(model) {}
   SearchEngine(const std::filesystem::path& index, const std::filesystem::path& model);
-  std::vector<Hit> Search(const std::filesystem::path& audio, double start, int top);
 
   std::vector<Hit> Search(const Audio& audio, int top);
   const std::vector<Track>& Tracks() const { return gallery_.tracks; }

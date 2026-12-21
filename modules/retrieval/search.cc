@@ -52,15 +52,7 @@ void SearchEngine::Rename(const std::string& id, std::string title, std::string 
 }
 
 std::vector<PackedFrame> SearchEngine::Encode(const Audio& audio) {
-  int frames = audio.samples.size() * kFps / audio.rate;
-  return gallery_.gpu->Fuse(encoder_.Views(audio), frames);
-}
-
-std::vector<Hit> SearchEngine::Search(const std::filesystem::path& audio, double start, int top) {
-  if (!std::isfinite(start) || start < 0 || top < 1) {
-    throw std::invalid_argument("Expected nonnegative start and positive top K");
-  }
-  return Search(ReadAudio(audio, start), top);
+  return gallery_.gpu->Fuse(encoder_.Views(audio), audio.FrameCount());
 }
 
 std::vector<Hit> SearchEngine::Search(const Audio& audio, int top) {

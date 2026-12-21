@@ -89,7 +89,8 @@ TEST_F(TemporaryLibrary, PreservesEmptyAndEditedLibrariesAndRestoresSeed) {
   const auto model = project / paths::kEncoder;
   if (!fs::is_regular_file(model)) GTEST_SKIP() << "Install the encoder for the GPU library test";
   const auto source = path / "source";
-  const auto track = Catalog(project / "assets").front();
+  auto track = Catalog(project / "assets").front();
+  track.root = source.string();
   const auto relative = track.name + ".mp3";
   const auto song = source / relative;
   const auto sample = project / paths::kAudio / relative;
@@ -109,9 +110,13 @@ TEST_F(TemporaryLibrary, PreservesEmptyAndEditedLibrariesAndRestoresSeed) {
   for (int i = 0; i < kDim; ++i) weights[i * kDim + i] = 1;
   WriteMetric(metric, std::vector<float>(kDim), std::vector<float>(kDim, 1), weights);
   const auto excerpt = ReadAudio(song, 0);
-  WriteFeatures(path / (track.id + ".npz"), Encoder(model).Views(excerpt), kFrames,
-                std::vector<float>(kElements), {0});
-  BuildIndex(seed, metric.string(), path, model, {track});
+  WriteFeatures(path / (track.id + ".npz"), Encoder(model).Views(excerpt), kFrames);
+  BuildIndex(seed, metric, path, model, {track});
+  {
+    Database db(seed, Database::Mode::kReadOnly);
+    EXPECT_EQ(db.Scalar("SELECT source_hash FROM recordings"), db.FileHash(song));
+    EXPECT_THROW(LoadIndex(db, ""), std::runtime_error);
+  }
   EXPECT_THROW(Library(dir, seed, path / "missing", model), std::invalid_argument);
   const auto seed_bytes = Contents(seed);
   const auto clip = ReadAudio(path / "new.wav", 0);

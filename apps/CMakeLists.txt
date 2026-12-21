@@ -4,7 +4,7 @@ add_executable(music_search search.cc)
 target_link_libraries(music_search PRIVATE CLI11::CLI11 spdlog::spdlog music_search_retrieval music_search_evaluation)
 
 add_executable(music_search_encode encode.cc)
-target_link_libraries(music_search_encode PRIVATE CLI11::CLI11 spdlog::spdlog music_search_evaluation)
+target_link_libraries(music_search_encode PRIVATE CLI11::CLI11 spdlog::spdlog music_search_audio music_search_io)
 
 add_executable(music_search_prepare EXCLUDE_FROM_ALL prepare.cc)
 target_link_libraries(music_search_prepare PRIVATE music_search_audio music_search_database

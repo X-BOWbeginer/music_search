@@ -33,7 +33,7 @@ void CopySeedAudio(Database& db, const fs::path& root, const fs::path& audio, si
   db.Query("UPDATE recordings SET title = works.title FROM works WHERE work_id = works.id");
   size_t copied = 0;
   for (const auto& row : db.Query("SELECT id, name FROM recordings")) {
-    Track track{row[0], row[1], {}};
+    Track track{row[0], row[1]};
     track.root = settings[0][1];
     track.covers80 = true;
     const auto original = AudioPath(track, root);

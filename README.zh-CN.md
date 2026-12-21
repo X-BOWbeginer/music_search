@@ -188,9 +188,9 @@ docker run --rm --gpus all --user "$(id -u):$(id -g)" \
 make benchmark
 ```
 
-`make benchmark` 会显示汇总指标并覆盖 `build/rankings.csv`。若要重新建库，先用 `music_search_encode` 将特征写入 `local/research/covers80/features/`，再用 `music_search build` 生成 `local/research/covers80/music.duckdb`。用 `music_search benchmark --database local/research/covers80/music.duckdb` 评测新库。
+`make benchmark` 会显示汇总指标并覆盖 `build/rankings.csv`。若要重新建库，先用 `music_search_encode` 将曲库录音的窗口特征写入 `local/research/covers80/features/`，再用 `music_search build` 生成 `local/research/covers80/music.duckdb`。用 `music_search benchmark --database local/research/covers80/music.duckdb` 评测新库。
 
-每条查询搜索 80 条候选录音。在 1,600 条查询中，正确版本有 **927 次**排在首位，**1,197 次**进入前十。详见[评测结果](results/pool5_int4/README.md)和[逐条排名与试听区间](results/pool5_int4/rankings.csv)。
+每条查询搜索 80 条候选录音。在 1,600 条查询中，正确版本有 **927 次**排在首位，**1,197 次**进入前十。详见[项目报告](FINAL_REPORT.zh-CN.md)。
 
 ### 5. 重新训练 Dense 度量
 
@@ -206,7 +206,7 @@ music_search_train local/research/shs/refit.npz 7 42
 
 ```bash
 music_search_encode
-music_search build --method local/research/shs/refit.npz --database local/research/covers80/refit.duckdb
+music_search build --checkpoint local/research/shs/refit.npz --database local/research/covers80/refit.duckdb
 music_search benchmark --database local/research/covers80/refit.duckdb --output build/refit.csv
 ```
 
