@@ -45,15 +45,13 @@ function App() {
     setLoading(true)
     try {
       let blob: Blob
-      let start = 0
       if (source instanceof Blob) blob = source
       else {
         const response = await fetch(source.audio_url, { signal: task.signal })
         if (!response.ok) throw new Error('This recording is unavailable.')
         blob = await response.blob()
-        start = source.start
       }
-      const selection = await decode(blob, name, start)
+      const selection = await decode(blob, name)
       if (!task.signal.aborted) setClip(selection)
     } catch (e) {
       if (!task.signal.aborted) setError(e instanceof Error ? e.message : 'Cannot open this file.')

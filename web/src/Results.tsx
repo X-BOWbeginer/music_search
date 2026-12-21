@@ -63,9 +63,7 @@ export function Results({ data }: { data: SearchResults }) {
   const [selected, setSelected] = useState('')
   return <section className="lower">
     <div className="line"><h2>Top matches</h2><span className="mono">{data.results.length} results · {data.elapsed_ms} ms</span></div>
-    <p>{data.results.some(hit => hit.playable)
-      ? 'Higher scores indicate closer matches. Select a recording to hear the suggested passage.'
-      : 'Matches and times are available. Connect the original audio folder to enable playback.'}</p>
+    <p>Higher scores indicate closer matches. Select a recording to hear the suggested passage.</p>
     <div className="matches">
       {data.results.map((item, index) => <article className={item.id === selected ? 'chosen' : ''} key={item.id}>
         <button className="row" disabled={!item.playable} aria-expanded={selected === item.id}

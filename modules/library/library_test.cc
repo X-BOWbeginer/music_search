@@ -57,11 +57,10 @@ TEST_F(TemporaryLibrary, OnlyOwnsDedicatedDirectoriesAndManagedAudio) {
   EXPECT_FALSE(fs::exists(storage.Incoming(".wav")));
   EXPECT_FALSE(fs::exists(unused));
   EXPECT_EQ(AudioExtension("Two.WAV"), ".wav");
-  EXPECT_EQ(AudioExtension("Voice.M4A"), ".m4a");
-  for (const auto* ext :
-       {".mp3", ".wav", ".flac", ".ogg", ".oga", ".opus", ".m4a", ".aac", ".webm", ".aiff", ".aif"})
+  for (const auto* ext : {".mp3", ".wav", ".flac", ".ogg", ".oga", ".opus", ".webm"})
     EXPECT_EQ(AudioExtension(std::string("song") + ext), ext);
-  EXPECT_THROW(AudioExtension("song.exe"), std::invalid_argument);
+  for (const auto* ext : {".m4a", ".aac", ".aiff", ".aif", ".exe"})
+    EXPECT_THROW(AudioExtension(std::string("song") + ext), std::invalid_argument);
 }
 
 TEST_F(TemporaryLibrary, DownmixesBeforeCroppingAndChecksTheContainer) {
@@ -76,18 +75,8 @@ TEST_F(TemporaryLibrary, DownmixesBeforeCroppingAndChecksTheContainer) {
   ASSERT_EQ(clip.samples.size(), 5 * rate);
   EXPECT_FLOAT_EQ(clip.samples.front(), 0.25f);
   EXPECT_THROW(ReadAudio(path / "track.wav", 1.1), std::runtime_error);
-  std::ofstream(path / "track.m4a", std::ios::binary) << stereo;
-  EXPECT_THROW(ReadUpload(path / "track.m4a"), std::invalid_argument);
-}
-
-TEST_F(TemporaryLibrary, GeneratesPlayableWavWithoutChangingTheOriginal) {
-  auto wav = TestWav(kRate, kRate * kSeconds);
-  wav[45] = 64;
-  std::ofstream(path / "voice.wav", std::ios::binary) << wav;
-  auto clip = ReadQueryWav(PreviewWav(path / "voice.wav"));
-  ASSERT_EQ(clip.samples.size(), kRate * kSeconds);
-  EXPECT_FLOAT_EQ(clip.samples.front(), 0.5f);
-  EXPECT_EQ(fs::file_size(path / "voice.wav"), wav.size());
+  std::ofstream(path / "track.ogg", std::ios::binary) << stereo;
+  EXPECT_THROW(ReadUpload(path / "track.ogg"), std::invalid_argument);
 }
 
 std::string Contents(const fs::path& file) {

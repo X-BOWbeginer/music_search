@@ -55,7 +55,7 @@ Open **Library** in the header to browse recordings, filter by title or artist, 
 | **Delete** | Confirm removal of the recording, its frame vectors and any copy of its audio no longer in use. An empty library stays empty across restarts. |
 | **Reset Library** | Restore the original 160 recordings. This permanently discards uploads and edits and brings back deleted recordings. |
 
-**Add music** accepts MP3, WAV, FLAC, Ogg, Opus, M4A, AAC, WebM and AIFF. Each recording must be 5 seconds to 15 minutes long, at 8–96 kHz with up to eight channels. The importer skips byte-identical files and reports invalid files individually. Closing the dialog lets the import continue. Restarting the server interrupts it.
+**Add music** accepts MP3, PCM WAV, FLAC, Ogg (Vorbis or Opus) and WebM (Vorbis or Opus). Each recording must be 5 seconds to 15 minutes long, at 8–96 kHz with up to eight channels. The importer skips byte-identical files and reports invalid files individually. Closing the dialog lets the import continue. Restarting the server interrupts it.
 
 The first launch copies the database and 160 MP3s to `local/library/` (about 470 MiB). All browsers connected to the server share that library. The server needs all 160 source MP3s for initialization and reset.
 
@@ -164,9 +164,8 @@ Run `make serve` in the Dev Container. Run the `curl` examples on the host using
 | `PATCH /api/recordings/{id}` | Send a JSON object with `title` and `artist` for this recording |
 | `DELETE /api/recordings/{id}` | Remove one recording from the working copy |
 | `POST /api/library/reset` | Send `{"confirm":true}` to restore the seed and discard working changes |
-| `POST /api/search` | Send `audio/wav` or a multipart file named `audio`. Receive up to ten ordered results and elapsed milliseconds. |
-| `GET /api/recordings/{id}` | Title, artist, duration, availability and playback URL |
-| `GET /api/recordings/{id}/audio` | Stream audio with byte-range support. Use the returned `audio_url` for WAV previews when available. |
+| `POST /api/search` | Send a raw `audio/wav` body. Receive up to ten ranked matches, playback intervals and elapsed milliseconds. |
+| `GET /api/recordings/{id}/audio` | Stream the original file with byte-range support using its `audio_url`. |
 
 Library writes require the `X-Music-Search: library` header. Browser requests must come from the same origin. During an import, further changes return HTTP 409. Search and playback remain available. Job progress lasts for the current server session.
 

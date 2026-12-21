@@ -20,7 +20,7 @@ extern "C" {
 namespace music_search {
 namespace {
 
-enum class Source { kFile, kUpload, kQuery, kTraining, kPreview };
+enum class Source { kFile, kUpload, kQuery, kTraining };
 
 struct Format {
   std::string_view extension;
@@ -33,9 +33,7 @@ const Format* FindFormat(std::string_view extension) {
       {".mp3", "mp3", "audio/mpeg"},       {".wav", "wav", "audio/wav"},
       {".flac", "flac", "audio/flac"},     {".ogg", "ogg", "audio/ogg"},
       {".oga", "ogg", "audio/ogg"},        {".opus", "ogg", "audio/ogg"},
-      {".m4a", "mov", "audio/mp4"},        {".aac", "aac", "audio/aac"},
-      {".webm", "matroska", "audio/webm"}, {".aif", "aiff", "audio/aiff"},
-      {".aiff", "aiff", "audio/aiff"},
+      {".webm", "matroska", "audio/webm"},
   };
   for (const auto& format : formats) {
     if (extension == format.extension) return &format;
@@ -188,9 +186,10 @@ void ValidateUpload(const Decoder& d, std::string_view extension) {
   const auto* expected = FindFormat(extension);
   const auto codec = d.codec->codec_id;
   if (!expected || !av_match_name(expected->demuxer, d.format->iformat->name) ||
+      (extension == ".wav" && av_get_bits_per_sample(codec) == 0) ||
       (extension == ".opus" && codec != AV_CODEC_ID_OPUS) ||
-      (extension == ".webm" && codec != AV_CODEC_ID_OPUS && codec != AV_CODEC_ID_VORBIS) ||
-      (extension == ".m4a" && codec != AV_CODEC_ID_AAC && codec != AV_CODEC_ID_ALAC)) {
+      ((extension == ".ogg" || extension == ".oga" || extension == ".webm") &&
+       codec != AV_CODEC_ID_OPUS && codec != AV_CODEC_ID_VORBIS)) {
     throw std::invalid_argument("The file extension does not match the audio format.");
   }
   for (unsigned i = 0; i < d.format->nb_streams; ++i) {
@@ -210,7 +209,7 @@ constexpr char kBadQuery[] = "Use exactly five seconds of mono 16-bit PCM WAV";
 constexpr size_t kMaxSeconds = 15 * 60;
 constexpr char kBadLength[] = "Use 5 seconds to 15 minutes of audio.";
 
-Audio Decode(std::string_view bytes, Source source, double start = -1,
+Audio Decode(std::string_view bytes, Source source, std::optional<double> start = std::nullopt,
              std::string_view extension = {}) {
   if (bytes.empty()) throw std::runtime_error("Empty recording");
   Input input{bytes};
@@ -220,35 +219,30 @@ Audio Decode(std::string_view bytes, Source source, double start = -1,
   const int rate = codec.sample_rate;
   const int channels = codec.ch_layout.nb_channels;
   if (rate <= 0 || channels <= 0) throw std::runtime_error("Invalid audio format");
+  const bool training = source == Source::kTraining;
+  if (!training && av_match_name("mov", d.format->iformat->name))
+    throw std::invalid_argument("Use MP3, PCM WAV, FLAC, Ogg, Opus or WebM.");
   if (source == Source::kUpload) ValidateUpload(d, extension);
   if (source == Source::kQuery &&
       (codec.codec_id != AV_CODEC_ID_PCM_S16LE || channels != 1 || rate < 8000 || rate > 192000 ||
        !av_match_name("wav", d.format->iformat->name))) {
     throw std::invalid_argument(kBadQuery);
   }
-  const bool training = source == Source::kTraining;
-  Audio audio{training || source == Source::kPreview ? kRate : rate, {}};
-  audio.title = Tag(*d.format, stream, "title");
-  audio.artist = Tag(*d.format, stream, "artist");
-  if (audio.artist.empty()) audio.artist = Tag(*d.format, stream, "author");
+  Audio audio{training ? kRate : rate, {}};
+  if (source == Source::kUpload) {
+    audio.title = Tag(*d.format, stream, "title");
+    audio.artist = Tag(*d.format, stream, "artist");
+    if (audio.artist.empty()) audio.artist = Tag(*d.format, stream, "author");
+  }
   MonoConverter converter;
   converter.Init(codec.ch_layout, codec.sample_fmt, rate, audio.rate, !training);
 
   // Query offsets refer to the original sample rate. Resample only after cropping.
   const size_t length = size_t{kSeconds} * rate;
-  const bool crop = start != -1;
-  if (crop && (!std::isfinite(start) || start < 0 || start > double(INT64_MAX / rate - kSeconds)))
+  if (start &&
+      (!std::isfinite(*start) || *start < 0 || *start > double(INT64_MAX / rate - kSeconds)))
     throw std::runtime_error("Invalid query start");
-  size_t skip_left = crop ? std::llround(start * rate) : 0;
-  // AAC packets can include padding after the end of the M4A edit list.
-  const auto* track = d.format->streams[stream];
-  const bool trim = !training && codec.codec_id == AV_CODEC_ID_AAC &&
-                    av_match_name("mov", d.format->iformat->name) && track->duration > 0;
-  const size_t duration =
-      trim ? av_rescale_q(track->duration, track->time_base, {1, audio.rate}) : 0;
-  const size_t padding = trim ? av_rescale_rnd(2048, audio.rate, rate, AV_ROUND_UP) : 0;
-  if (crop && duration && skip_left + length > duration)
-    throw std::runtime_error("Need five seconds of audio");
+  size_t skip_left = start ? std::llround(*start * rate) : 0;
   std::vector<float> samples;
   auto decode_packet = [&](AVPacket* packet) {
     Check(avcodec_send_packet(d.codec, packet));
@@ -260,10 +254,10 @@ Audio Decode(std::string_view bytes, Source source, double start = -1,
       if (frame.sample_rate != rate || frame.format != codec.sample_fmt ||
           frame.ch_layout.nb_channels != channels)
         throw std::runtime_error("Audio format changed during decoding");
-      if (crop) samples.clear();
-      converter.Append(frame.extended_data, frame.nb_samples, crop ? samples : audio.samples);
+      if (start) samples.clear();
+      converter.Append(frame.extended_data, frame.nb_samples, start ? samples : audio.samples);
       av_frame_unref(d.frame);
-      if (crop) {
+      if (start) {
         const size_t skip = std::min(skip_left, samples.size());
         const size_t take = std::min(samples.size() - skip, length - audio.samples.size());
         audio.samples.insert(audio.samples.end(), samples.begin() + skip,
@@ -273,8 +267,7 @@ Audio Decode(std::string_view bytes, Source source, double start = -1,
       }
       if (source == Source::kQuery && audio.samples.size() > length)
         throw std::invalid_argument(kBadQuery);
-      if ((source == Source::kUpload || source == Source::kPreview) &&
-          audio.samples.size() > kMaxSeconds * audio.rate + padding)
+      if (source == Source::kUpload && audio.samples.size() > kMaxSeconds * rate)
         throw std::invalid_argument(kBadLength);
     }
   };
@@ -282,7 +275,7 @@ Audio Decode(std::string_view bytes, Source source, double start = -1,
     int status = av_read_frame(d.format, d.packet);
     if (status == AVERROR_EOF) {
       decode_packet(nullptr);
-      if (!crop) converter.Finish(audio.samples);
+      if (!start) converter.Finish(audio.samples);
       break;
     }
     Check(status);
@@ -291,17 +284,13 @@ Audio Decode(std::string_view bytes, Source source, double start = -1,
       decode_packet(d.packet);
     }
     av_packet_unref(d.packet);
-    if (crop && audio.samples.size() == length) break;
+    if (start && audio.samples.size() == length) break;
   }
-  if (!crop && duration && duration < audio.samples.size() &&
-      audio.samples.size() - duration <= padding)
-    audio.samples.resize(duration);
-  if (crop && audio.samples.size() != length)
+  if (start && audio.samples.size() != length)
     throw std::runtime_error("Need five seconds of audio");
   if (source == Source::kQuery && audio.samples.size() != length)
     throw std::invalid_argument(kBadQuery);
-  if (source == Source::kUpload &&
-      (audio.samples.size() < length || audio.samples.size() > kMaxSeconds * rate))
+  if (source == Source::kUpload && audio.samples.size() < length)
     throw std::invalid_argument(kBadLength);
   if (audio.samples.empty() || !std::all_of(audio.samples.begin(), audio.samples.end(),
                                             [](float x) { return std::isfinite(x); }))
@@ -309,21 +298,7 @@ Audio Decode(std::string_view bytes, Source source, double start = -1,
   return audio;
 }
 
-struct WavOutput {
-  AVFormatContext* format = nullptr;
-  uint8_t* data = nullptr;
-
-  WavOutput() = default;
-  WavOutput(const WavOutput&) = delete;
-  WavOutput& operator=(const WavOutput&) = delete;
-  ~WavOutput() {
-    if (format && format->pb) avio_close_dyn_buf(format->pb, &data);
-    av_free(data);
-    avformat_free_context(format);
-  }
-};
-
-Audio DecodeFile(const std::filesystem::path& path, Source source, double start) {
+Audio DecodeFile(const std::filesystem::path& path, Source source, std::optional<double> start) {
   MappedFile file(path);
   if (!file.size) throw std::runtime_error("Empty recording");
   return Decode({reinterpret_cast<const char*>(file.data), file.size}, source, start,
@@ -337,13 +312,15 @@ const char* AudioMimeType(std::string_view extension) {
   return format ? format->mime : nullptr;
 }
 
-Audio ReadAudio(const std::filesystem::path& path, double start_seconds) {
+int Audio::FrameCount() const { return static_cast<int>(samples.size() * kFps / rate); }
+
+Audio ReadAudio(const std::filesystem::path& path, std::optional<double> start_seconds) {
   return DecodeFile(path, Source::kFile, start_seconds);
 }
 
 Audio ReadUpload(const std::filesystem::path& path) {
   try {
-    return DecodeFile(path, Source::kUpload, -1);
+    return DecodeFile(path, Source::kUpload, std::nullopt);
   } catch (const std::runtime_error&) {
     throw std::invalid_argument("Could not decode the recording.");
   }
@@ -357,37 +334,6 @@ Audio ReadQueryWav(std::string_view bytes) {
   } catch (const std::runtime_error&) {
     throw std::invalid_argument(kBadQuery);
   }
-}
-
-std::string PreviewWav(const std::filesystem::path& path) {
-  auto audio = DecodeFile(path, Source::kPreview, -1);
-  WavOutput output;
-  Check(avformat_alloc_output_context2(&output.format, nullptr, "wav", nullptr));
-  auto* stream = avformat_new_stream(output.format, nullptr);
-  if (!stream) throw std::bad_alloc();
-  auto& params = *stream->codecpar;
-  params.codec_type = AVMEDIA_TYPE_AUDIO;
-  params.codec_id = AV_CODEC_ID_PCM_S16LE;
-  params.sample_rate = kRate;
-  params.ch_layout = AV_CHANNEL_LAYOUT_MONO;
-  params.bits_per_coded_sample = 16;
-  Check(avio_open_dyn_buf(&output.format->pb));
-  Check(avformat_write_header(output.format, nullptr));
-
-  std::vector<int16_t> pcm(audio.samples.size());
-  std::transform(audio.samples.begin(), audio.samples.end(), pcm.begin(), [](float sample) {
-    return static_cast<int16_t>(std::lrint(std::clamp(sample * 32768.f, -32768.f, 32767.f)));
-  });
-  AVPacket packet{};
-  packet.data = reinterpret_cast<uint8_t*>(pcm.data());
-  packet.size = static_cast<int>(pcm.size() * sizeof(int16_t));
-  packet.duration = static_cast<int64_t>(pcm.size());
-  Check(av_write_frame(output.format, &packet));
-  Check(av_write_trailer(output.format));
-  int size = avio_close_dyn_buf(output.format->pb, &output.data);
-  output.format->pb = nullptr;
-  Check(size);
-  return {reinterpret_cast<const char*>(output.data), static_cast<size_t>(size)};
 }
 
 Audio DecodeM4a(std::string_view bytes) { return Decode(bytes, Source::kTraining); }

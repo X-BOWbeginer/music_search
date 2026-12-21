@@ -11,7 +11,6 @@
 #include <mutex>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
-#include <string_view>
 #include <tuple>
 
 #include "audio/audio.h"
@@ -34,27 +33,12 @@ void Reply(Response& response, const Json& body, int status = 200) {
 
 Json Describe(const Track& track) {
   const auto path = AudioPath(track);
-  const auto extension = path.extension();
-  std::string url = "/api/recordings/" + track.id + "/audio";
-  // Some browsers cannot play AAC, ALAC or AIFF directly.
-  if (extension == ".m4a" || extension == ".aac" || extension == ".aif" || extension == ".aiff")
-    url += "?format=wav";
   return {{"id", track.id},
           {"title", track.title},
           {"artist", track.artist},
           {"duration", track.duration},
-          {"start", 0},
           {"playable", !path.empty()},
-          {"audio_url", url}};
-}
-
-std::string_view Clip(const Request& request) {
-  if (request.is_multipart_form_data()) {
-    if (request.form.get_file_count("audio") != 1) return {};
-    return request.form.files.find("audio")->second.content;
-  }
-  if (request.get_header_value("Content-Type").find("audio/wav") == 0) return request.body;
-  return {};
+          {"audio_url", "/api/recordings/" + track.id + "/audio"}};
 }
 
 std::string Lower(std::string value) {
@@ -262,31 +246,21 @@ void Serve(Library& library, const std::string& host, int port, const fs::path& 
     library.Reset();
     Reply(res, {{"recordings", library.TrackCount()}});
   });
-  server.Get(R"(/api/recordings/([A-Za-z0-9_-]+)(/audio)?)",
-             [&](const Request& req, Response& res) {
-               auto track = library.FindTrack(req.matches[1].str());
-               if (!track) return Reply(res, {{"error", "Unknown recording."}}, 404);
-               if (!req.matches[2].matched) return Reply(res, Describe(*track));
-               auto path = AudioPath(*track);
-               if (path.empty()) return Reply(res, {{"error", "Recording unavailable."}}, 404);
-               res.set_header("Accept-Ranges", "bytes");
-               if (req.get_param_value("format") == "wav") {
-                 res.set_content(PreviewWav(path), "audio/wav");
-                 return;
-               }
-               const auto* mime = AudioMimeType(path.extension().string());
-               res.set_file_content(path.string(), mime ? mime : "application/octet-stream");
-             });
+  server.Get(recording + "/audio", [&](const Request& req, Response& res) {
+    auto track = library.FindTrack(req.matches[1].str());
+    if (!track) return Reply(res, {{"error", "Unknown recording."}}, 404);
+    auto path = AudioPath(*track);
+    if (path.empty()) return Reply(res, {{"error", "Recording unavailable."}}, 404);
+    res.set_header("Accept-Ranges", "bytes");
+    const auto* mime = AudioMimeType(path.extension().string());
+    res.set_file_content(path.string(), mime ? mime : "application/octet-stream");
+  });
 
   server.Post("/api/search", [&](const Request& req, Response& res) {
-    Audio clip;
-    try {
-      const auto bytes = Clip(req);
-      if (bytes.size() > 2 * mib) return Reply(res, {{"error", "Clip exceeds 2 MiB."}}, 413);
-      clip = ReadQueryWav(bytes);
-    } catch (const std::invalid_argument& error) {
-      return Reply(res, {{"error", error.what()}}, 400);
-    }
+    if (req.get_header_value("Content-Type") != "audio/wav")
+      return Reply(res, {{"error", "Send the clip as audio/wav."}}, 415);
+    if (req.body.size() > 2 * mib) return Reply(res, {{"error", "Clip exceeds 2 MiB."}}, 413);
+    auto clip = ReadQueryWav(req.body);
     const auto start = std::chrono::steady_clock::now();
     auto hits = library.Search(clip);
     auto results = Json::array();

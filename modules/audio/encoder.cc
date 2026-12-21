@@ -54,7 +54,7 @@ void Encoder::Query(const Audio& audio, int64_t offset, float* output) {
 
 std::vector<float> Encoder::Views(const Audio& audio) {
   auto signal = Resample(audio.samples.data(), audio.samples.size(), audio.rate);
-  const size_t frames = audio.samples.size() * kFps / audio.rate;
+  const size_t frames = audio.FrameCount();
   const size_t count = (frames + kFps - 1) / kFps;
   signal.resize(signal.size() + kInput);
   std::vector<float> views(count * kElements);

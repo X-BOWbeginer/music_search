@@ -18,12 +18,9 @@ add_custom_command(OUTPUT ${ffmpeg_archives}
     --disable-autodetect --disable-programs --disable-doc --disable-debug
     --disable-x86asm --disable-network --disable-avdevice --disable-avfilter --disable-swscale
     --disable-everything --enable-pic
-    --enable-muxer=wav
-    --enable-demuxer=mp3,wav,flac,ogg,mov,aac,matroska,aiff
-    --enable-decoder=mp3float,flac,vorbis,opus,aac,alac
-    --enable-decoder=pcm_u8,pcm_s8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_f64le
-    --enable-decoder=pcm_s16be,pcm_s24be,pcm_s32be,pcm_f32be,pcm_f64be
-    --enable-decoder=pcm_alaw,pcm_mulaw,adpcm_ima_wav,adpcm_ms
+    --enable-demuxer=mp3,wav,flac,ogg,matroska,mov
+    --enable-decoder=mp3float,flac,vorbis,opus,aac
+    --enable-decoder=pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le
     --enable-parser=mpegaudio,flac,vorbis,opus,aac
   COMMAND "${FFMPEG_MAKE}" -j6
   DEPENDS "${CMAKE_CURRENT_LIST_FILE}"

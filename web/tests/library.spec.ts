@@ -5,6 +5,10 @@ test('browse the working library and cancel a reset without changing it', async 
   const stats = await (await request.get('/api/library/stats')).json()
   const first = await (await request.get('/api/recordings')).json()
   expect(first.total).toBe(stats.recordings)
+  for (const item of first.recordings) {
+    expect(item).not.toHaveProperty('start')
+    expect(item.audio_url).toBe('/api/recordings/' + item.id + '/audio')
+  }
   await page.goto('/')
   await page.getByRole('button', { name: /^Library/ }).click()
   const dialog = page.getByRole('dialog', { name: 'Music library' })

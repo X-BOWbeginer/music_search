@@ -73,7 +73,7 @@ type EditorProps = {
 
 export function Editor({ clip, busy, empty, onClear, onSearch, onChange }: EditorProps) {
   const container = useRef<HTMLDivElement>(null)
-  const [start, setStart] = useState(clip.start)
+  const [start, setStart] = useState(0)
   const [error, setError] = useState(false)
   const region = useRef<ReturnType<Regions['addRegion']> | null>(null)
   const { wavesurfer, isPlaying } = useWavesurfer({
@@ -104,7 +104,7 @@ export function Editor({ clip, busy, empty, onClear, onSearch, onChange }: Edito
     wavesurfer.loadBlob(preview, [peaks], clip.buffer.duration).then(() => {
       if (!active) return
       const selection = regions.addRegion({
-        start: clip.start, end: clip.start + clipSeconds, drag: limit > 0, resize: false,
+        start: 0, end: clipSeconds, drag: limit > 0, resize: false,
         color: 'rgba(240, 79, 36, .24)',
       })
       region.current = selection

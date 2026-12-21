@@ -1,7 +1,7 @@
 import encodeWav from 'audiobuffer-to-wav'
 
-export const audioExtensions = '.mp3,.wav,.flac,.ogg,.oga,.opus,.m4a,.aac,.webm,.aif,.aiff'
-export const audioFormats = 'MP3, WAV, FLAC, Ogg, Opus, M4A, AAC, WebM, AIFF'
+export const audioExtensions = '.mp3,.wav,.flac,.ogg,.oga,.opus,.webm'
+export const audioFormats = 'MP3, PCM WAV, FLAC, Ogg, Opus, WebM'
 
 export const clipSeconds = 5
 
@@ -11,25 +11,24 @@ export type Track = {
   title: string
   playable: boolean
   audio_url: string
-  start: number
   duration: number
 }
 
-export type Match = Track & { end: number; score: number }
+export type Match = Track & { start: number; end: number; score: number }
 export type Results = { results: Match[]; elapsed_ms: number }
-export type Clip = { buffer: AudioBuffer; name: string; start: number }
+export type Clip = { buffer: AudioBuffer; name: string }
 
 export function time(seconds: number) {
   const tenth = Math.round(seconds * 10)
   return Math.floor(tenth / 600) + ':' + ((tenth % 600) / 10).toFixed(1).padStart(4, '0')
 }
 
-export async function decode(source: Blob, name: string, start = 0): Promise<Clip> {
-  if (source.size > 80 * 1024 * 1024) throw new Error('Choose an audio file smaller than 80 MB.')
+export async function decode(source: Blob, name: string): Promise<Clip> {
+  if (source.size > 80 * 1024 * 1024) throw new Error('Choose an audio file up to 80 MiB.')
   const context = new AudioContext()
   try {
     const data = await context.decodeAudioData(await source.arrayBuffer()).catch(() => {
-      throw new Error('This browser cannot open the audio locally. Try a WAV or MP3 file, or import the recording through Add music.')
+      throw new Error('This browser cannot open the audio locally. Try a PCM WAV or MP3 file.')
     })
     // Web Audio can round an exact five-second recording down by one sample.
     const minimum = data.sampleRate * clipSeconds
@@ -43,7 +42,7 @@ export async function decode(source: Blob, name: string, start = 0): Promise<Cli
         for (let i = 0; i < data.length; i++) mono[i] += values[i] / data.numberOfChannels
       }
     }
-    return { buffer, name, start: Math.min(start, buffer.duration - clipSeconds) }
+    return { buffer, name }
   } finally {
     await context.close()
   }

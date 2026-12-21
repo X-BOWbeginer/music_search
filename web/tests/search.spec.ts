@@ -104,6 +104,11 @@ test('upload and search a library file', async ({ page, request }) => {
 test('reject malformed requests and unknown recordings', async ({ request }) => {
   const invalid = await request.post('/api/search', { data: 'short', headers: { 'Content-Type': 'audio/wav' } })
   expect(invalid.status()).toBe(400)
+  const multipart = await request.post('/api/search', {
+    multipart: { audio: { name: 'clip.wav', mimeType: 'audio/wav', buffer: Buffer.from('short') } },
+  })
+  expect(multipart.status()).toBe(415)
+  expect((await request.get('/api/recordings/00_1')).status()).toBe(404)
   expect((await request.get('/api/recordings/not-a-real-id/audio')).status()).toBe(404)
 })
 
