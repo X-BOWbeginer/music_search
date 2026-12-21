@@ -10,7 +10,7 @@
 
 报告介绍方法设计、实验结果和局限性。本指南介绍如何搭建环境和使用程序。如果只想搜索自己的曲库，完成第 1、2 节即可。
 
-新分支使用 Pooling 5 和 INT4，无法打开原先的 25 帧数据库或旧工作副本。在独立目录准备[原始编码器](https://drive.google.com/file/d/1vzcyFxUnKU82LvzA71A2mP722p-BWdSn/view?usp=drive_link)和对应的新版曲库。没有新库时，可按第 2 节或第 4 节从音频建库。
+默认配置采用 Pooling 5 和 INT4，每个五秒片段保留 75 帧。旧版 25 帧曲库需从原始音频重新建库，请先保留旧数据库和工作副本中的个人录音。在独立目录准备[原始编码器](https://drive.google.com/file/d/1vzcyFxUnKU82LvzA71A2mP722p-BWdSn/view?usp=drive_link)和对应的新版曲库。没有新库时，可按第 2 节或第 4 节从音频建库。
 
 ```text
 data/music.duckdb
@@ -96,7 +96,7 @@ make serve ARGS='--database data/native/mine.duckdb'
 
 本项目将 [Li 等人发布的 MERT-v1-330M](https://huggingface.co/m-a-p/MERT-v1-330M) 的前九层 Transformer 导出为 ONNX，沿用 [CC BY-NC 4.0 许可协议](https://creativecommons.org/licenses/by-nc/4.0/)。[转换工具](tools/pool5.mjs) 只将最后的分组长度从 15 改为 5，保留原始预训练权重。输入 `audio` 的形状为 `[1, 120080]`，采样率为 24 kHz，输出 `frames` 的形状为 `[1, 75, 1024]`。
 
-可以用原始导出文件的 SHA-256 摘要校验下载的模型。
+首次运行 `make encoder` 时需要原始导出文件。转换成功后，后续运行会直接校验 `mert-l9-pool5.onnx` 的 SHA-256，运行时只需保留转换后的编码器。原始下载文件可按以下命令校验。
 
 ```bash
 echo 'afb783a9691f6151d5c5bd4f10d1ab4327ce3f875a6596c89327ddfe6d9487ba  data/onnx/mert-l9.onnx' | sha256sum -c -

@@ -14,7 +14,7 @@ The report explains the design, experiments, results and limitations. This guide
 
 ## Start with the prepared library
 
-The Pooling 5 branch uses a new encoder graph, a full-subset Dense checkpoint and an INT4 DuckDB library. Use an independent data directory for this version. The old 25-frame databases and their working copies are incompatible.
+The default pipeline uses a 75-frame MERT encoder, one Dense checkpoint trained on the full SHS subset and an INT4 DuckDB library. When upgrading from the 25-frame pipeline, keep the old seed and working library separate. Rebuild the index from the original audio and reimport personal recordings.
 
 1. Download the [original MERT L9 export](https://drive.google.com/file/d/1vzcyFxUnKU82LvzA71A2mP722p-BWdSn/view?usp=drive_link) to `data/onnx/mert-l9.onnx`.
 2. Use the included [Dense checkpoint](models/pool5_int4.npz). If you have the matching Pooling 5 seed, put it at `data/music.duckdb`. Otherwise build a [custom library](#2-search-your-own-music) or [rebuild Covers80](#4-run-the-covers80-benchmark).
@@ -25,6 +25,8 @@ make image
 make encoder
 make serve
 ```
+
+After conversion, `make encoder` verifies the existing `mert-l9-pool5.onnx` by its SHA-256 digest. The original export is only needed to generate it.
 
 Open [localhost:8080](http://localhost:8080). The seed holds metadata and vectors. To enable playback, supply the original Covers80 MP3s at `data/audio/coversongs/covers32k/` before starting the service. The first launch creates a [persistent working library](#library-management) in `data/library/`.
 
@@ -216,7 +218,7 @@ The deployment build targets multiple GPU architectures because the image builde
 
 ## 4. Run the Covers80 benchmark
 
-Place the original 160 MP3s under `data/audio/coversongs/covers32k/`. The [catalog](assets/covers80.csv) and [five-second crops](assets/queries.csv) fix the evaluation. Use a fresh working directory and the checkpoint supplied in this branch.
+Place the original 160 MP3s under `data/audio/coversongs/covers32k/`. The [catalog](assets/covers80.csv) and [five-second crops](assets/queries.csv) fix the evaluation. Use the included [Dense checkpoint](models/pool5_int4.npz).
 
 ```bash
 make encode

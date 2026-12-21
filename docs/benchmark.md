@@ -43,7 +43,7 @@ For standardized unit-length frames $x$, a learned model computes $f(x)=\operato
 
 ## Selection before testing
 
-A fixed seed of 42 splits the 50 retained works into 40 training works and 10 validation works. At each of eight epochs the same validation queries search 50 candidates, one per work. Six independent gallery draws with five clips per held-out work give 300 validation queries. Only SHS validation MRR chooses the epoch and method, with R@1 breaking ties. Every method is then refit from scratch using its selected epoch count and all 50 eligible works. The [selection record](../models/selection.json) is written before Covers80 evaluation.
+A fixed seed of 42 splits the 50 retained works into 40 training works and 10 validation works. At each of eight epochs the same validation queries search 50 candidates, one per work. Six independent gallery draws with five clips per held-out work give 300 validation queries. Only SHS validation MRR chooses the epoch and method, with R@1 breaking ties. Every method is then refit from scratch using its selected epoch count and all 50 eligible works. The [selection record](../results/selection.json) is written before Covers80 evaluation.
 
 A separate fit trains the selected method on all eligible SHS works, including known title overlaps. It has its own normalization statistics and an identically calibrated frozen control. Its results diagnose the effect of changing the training pool and cannot be treated as performance on unseen works.
 

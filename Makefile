@@ -3,7 +3,7 @@
 DEV_TARGETS := build clean test shell run index search benchmark encoder encode prepare pack train
 WEB_FILES := web/package.json web/package-lock.json web/index.html web/tsconfig.json $(wildcard web/src/* web/public/*)
 PORT ?= 8080
-COMPOSE := docker compose -p music_search_pool5
+COMPOSE := docker compose -p music_search_cli
 RUN := $(COMPOSE) run --rm --user "$$(id -u):$$(id -g)"
 .PHONY: $(DEV_TARGETS) help serve web
 
