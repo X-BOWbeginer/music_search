@@ -2,6 +2,7 @@
 #include <filesystem>
 #include <iostream>
 
+#include "common/paths.h"
 #include "cuda/quantize.cuh"
 #include "io/npz.h"
 #include "training/train.h"
@@ -9,8 +10,8 @@
 namespace music_search {
 namespace {
 namespace fs = std::filesystem;
-const fs::path kRaw = "data/shs/pool5";
-const fs::path kPacked = "data/shs/int4";
+const fs::path kRaw = paths::kShsRaw;
+const fs::path kPacked = paths::kShsPacked;
 
 __global__ void Accumulate(const uint16_t* frames, int rows, double* sum) {
   int d = blockIdx.x * blockDim.x + threadIdx.x;

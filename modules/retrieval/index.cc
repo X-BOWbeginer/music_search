@@ -9,8 +9,8 @@
 #include <map>
 #include <stdexcept>
 
-#include "audio/encoder.h"
 #include "common/constants.h"
+#include "common/paths.h"
 #include "cuda/gpu.h"
 #include "database/database.h"
 #include "io/npz.h"
@@ -24,7 +24,7 @@ constexpr char kPipeline[] = "mert-l9-pool5-15hz-c-dense-int4-g64-v1";
 constexpr char kEncoder[] = "2f5acd4a9c29e892886f7f002081b667ce416f959e0b6a990f2daedf485d8a50";
 
 fs::path MetricPath(const std::string& method) {
-  if (method == "pool5_int4") return "models/pool5_int4.npz";
+  if (method == "pool5_int4") return paths::kMetric;
   if (fs::path(method).extension() == ".npz") return method;
   throw std::invalid_argument("Unknown method " + method);
 }
@@ -47,22 +47,6 @@ std::string DisplayName(std::string name) {
     first = c == ' ';
   }
   return name;
-}
-
-std::vector<Track> Scan(Database& db, const fs::path& folder) {
-  std::vector<Track> tracks;
-  for (const auto& entry : fs::recursive_directory_iterator(folder)) {
-    if (!entry.is_regular_file() || entry.is_symlink()) continue;
-    std::string ext = entry.path().extension().string();
-    std::transform(ext.begin(), ext.end(), ext.begin(),
-                   [](unsigned char c) { return std::tolower(c); });
-    if (ext == ".wav" || ext == ".flac" || ext == ".mp3" || ext == ".ogg") {
-      auto name = entry.path().lexically_relative(folder).generic_string();
-      auto id = db.Scalar("SELECT sha256(CAST(? AS VARCHAR))", {name});
-      tracks.push_back({id, name, {}});
-    }
-  }
-  return tracks;
 }
 
 void InitSchema(Database& db, const Row& config) {
@@ -94,57 +78,39 @@ void RemoveRecording(Database& db, const std::string& id) {
 }
 
 void BuildIndex(const fs::path& path, const std::string& method, const fs::path& features,
-                const fs::path& folder, const fs::path& model, bool prune) {
+                const fs::path& model, std::vector<Track> tracks) {
   if (path.extension() != ".duckdb") throw std::invalid_argument("Choose a .duckdb database path");
   if (path.has_parent_path()) fs::create_directories(path.parent_path());
   Database db(path, Database::Mode::kReadWrite);
-  const bool covers = folder.empty();
-  auto root = covers ? fs::path("data/audio/coversongs/covers32k") : folder.lexically_normal();
-  if (root.has_relative_path() && root.filename().empty()) root = root.parent_path();
   const auto model_hash = db.FileHash(model);
   if (model_hash != kEncoder) throw std::runtime_error("Expected the pinned Pooling 5 encoder");
   db.Query("BEGIN TRANSACTION");
-  InitSchema(db, {kPipeline, method, db.FileHash(MetricPath(method)), model_hash,
-                  covers ? "covers80" : "folder", root.string()});
-  auto tracks = covers ? Catalog() : Scan(db, folder);
+  InitSchema(db, {kPipeline, method, db.FileHash(MetricPath(method)), model_hash, "covers80",
+                  paths::kAudio});
   if (tracks.empty() || tracks.size() > 65535) throw std::runtime_error("Invalid track count");
   std::map<std::string, std::string> existing;
   for (const auto& row : db.Query("SELECT id, source_hash FROM recordings")) {
     existing.emplace(row[0], row[1]);
   }
   std::unique_ptr<SearchGpu> gpu;
-  std::unique_ptr<Encoder> encoder;
   size_t encoded = 0;
   for (auto& track : tracks) {
-    auto source = covers ? features / (track.id + ".npz") : folder / track.name;
+    auto source = features / (track.id + ".npz");
     auto hash = db.FileHash(source);
     auto previous = existing.extract(track.id);
     if (!previous.empty() && previous.mapped() == hash) continue;
     if (!gpu) gpu = std::make_unique<SearchGpu>(LoadMetric(method));
     if (!previous.empty()) RemoveRecording(db, track.id);
 
-    std::vector<float> views;
-    int64_t frames;
-    auto work = track.id;
-    if (covers) {
-      auto data = ReadNpz(source);
-      frames = data.integers.at("frames").at(0);
-      views = std::move(data.values.at("views"));
-      auto name = fs::path(track.name);
-      work = track.id.substr(0, 2);
-      track.title = DisplayName(name.parent_path().string());
-      auto file = name.filename().string();
-      track.artist = DisplayName(file.substr(0, file.find('+')));
-      track.duration = double(frames) / kFps;
-    } else {
-      auto audio = ReadAudio(source);
-      frames = static_cast<int64_t>(audio.samples.size()) * kFps / audio.rate;
-      if (!encoder) encoder = std::make_unique<Encoder>(model);
-      views = encoder->Views(audio);
-      track.title = audio.title.empty() ? source.stem().string() : audio.title;
-      track.artist = audio.artist;
-      track.duration = double(audio.samples.size()) / audio.rate;
-    }
+    const auto data = ReadNpz(source);
+    const auto frames = data.integers.at("frames").at(0);
+    const auto& views = data.values.at("views");
+    const auto name = fs::path(track.name);
+    const auto work = track.id.substr(0, 2);
+    track.title = DisplayName(name.parent_path().string());
+    const auto file = name.filename().string();
+    track.artist = DisplayName(file.substr(0, file.find('+')));
+    track.duration = double(frames) / kFps;
     if (frames < kFrames || frames > INT_MAX / kFrames) {
       throw std::runtime_error("Invalid length for " + track.name);
     }
@@ -157,22 +123,16 @@ void BuildIndex(const fs::path& path, const std::string& method, const fs::path&
     ++encoded;
     spdlog::debug("Indexed {} ({} frames)", track.name, frames);
   }
-  if (!existing.empty() && !prune) {
-    throw std::runtime_error(
-        "Missing recordings. Check the source folder or pass --prune to remove them.");
-  }
-  for (const auto& [id, hash] : existing) RemoveRecording(db, id);
-  db.Query("DELETE FROM works WHERE id NOT IN (SELECT work_id FROM recordings)");
+  if (!existing.empty()) throw std::runtime_error("Unexpected recordings in Covers80 database");
   auto total = db.Scalar("SELECT sum(frame_count) FROM recordings");
   if (std::stoll(total) > INT_MAX / kFrames) throw std::runtime_error("Library is too large");
   db.Query("COMMIT");
-  spdlog::info("{} recordings, {} frames, {} updated, {} reused, {} removed", tracks.size(), total,
-               encoded, tracks.size() - encoded, existing.size());
+  spdlog::info("{} recordings, {} frames, {} updated, {} reused", tracks.size(), total, encoded,
+               tracks.size() - encoded);
 }
 
 Index LoadIndex(const fs::path& path, const fs::path& model) {
-  if (!fs::is_regular_file(path))
-    throw std::runtime_error("Build the database first: " + path.string());
+  if (!fs::is_regular_file(path)) throw std::runtime_error("Missing database: " + path.string());
   Database db(path, Database::Mode::kReadOnly);
   return LoadIndex(db, model.empty() ? std::string{} : db.FileHash(model));
 }
@@ -193,12 +153,10 @@ Index LoadIndex(Database& db, const std::string& encoder_hash) {
   std::vector<std::string> ids;
   const bool managed = config[4] == "managed";
   const std::string title = managed ? "r.title" : "w.title";
-  const std::string order = config[4] == "folder" ? "r.name, r.id" : "r.id";
   for (const auto& row :
        db.Query("SELECT r.id, r.name, " + title +
                 ", r.artist, r.duration, r.frame_count, w.id "
-                "FROM recordings r LEFT JOIN works w ON r.work_id = w.id ORDER BY " +
-                order)) {
+                "FROM recordings r LEFT JOIN works w ON r.work_id = w.id ORDER BY r.id")) {
     if (row[6].empty()) throw std::runtime_error("Missing work for " + row[0]);
     Track track{row[0], row[1], {}};
     track.title = row[2];

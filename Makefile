@@ -1,20 +1,23 @@
 .DEFAULT_GOAL := build
 
-DEV_TARGETS := build clean test shell run index search benchmark encoder encode prepare pack train
+DEV_TARGETS := build clean test shell run index search benchmark encode prepare pack train
 WEB_FILES := web/package.json web/package-lock.json web/index.html web/tsconfig.json $(wildcard web/src/* web/public/*)
 PORT ?= 8080
 COMPOSE := docker compose -p music_search_cli
 RUN := $(COMPOSE) run --rm --user "$$(id -u):$$(id -g)"
-.PHONY: $(DEV_TARGETS) help serve web
+.PHONY: $(DEV_TARGETS) help serve web package download
 
 help:
-	@echo "make [build|clean|test|shell|index|search|benchmark|encoder|encode|prepare|pack|train|web|serve]"
+	@echo "make [build|clean|test|shell|index|search|benchmark|encode|prepare|pack|train|web|serve|package|download]"
 	@echo "Pass tool options with ARGS='...' or run any command with make run CMD='...'."
 	@echo "Host targets: image, release, e2e (requires a running server)."
 
 web: web/dist/index.html
 
 ifeq ($(MUSIC_SEARCH_DEV_CONTAINER),1)
+package download:
+	cmake -DACTION=$@ -P cmake/Data.cmake
+
 build:
 	cmake --preset dev
 	cmake --build --preset dev $(BUILD_ARGS)
@@ -31,15 +34,11 @@ index: build
 search benchmark: build
 	music_search $@ $(ARGS)
 
-encoder:
-	node tools/pool5.mjs
-
-prepare: encoder
+prepare:
 	cmake --preset dev -DMUSIC_SEARCH_PREPARE_SHS=ON
 	cmake --build --preset dev --target music_search_prepare
-	music_search_prepare data/shs/corpus
+	music_search_prepare local/research/shs/corpus
 
-encode: encoder
 encode train pack: build
 	music_search_$@ $(ARGS)
 
@@ -56,6 +55,10 @@ run:
 	$(or $(CMD),music_search --help)
 
 else
+package download:
+	@docker run --rm --user "$$(id -u):$$(id -g)" -e DATA_URL -v "$$PWD:/workspace" \
+	  --entrypoint cmake music_search:dev -DACTION=$@ -P cmake/Data.cmake
+
 $(DEV_TARGETS):
 	@$(RUN) -e ARGS -e BUILD_ARGS -e CMD -e SPDLOG_LEVEL dev make $@
 

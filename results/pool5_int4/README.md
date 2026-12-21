@@ -2,6 +2,8 @@
 
 The web checkpoint ranked the correct recording first for **920 of 1,600 queries**. The gallery is built from the 160 original Covers80 recordings. Each query searches 80 recordings from the opposite side of the catalog. See the [per-query results](rankings.csv), [metrics and checksums](metrics.json), [training log](training.csv) and [reproduction steps](../../README.md#4-run-the-covers80-benchmark).
 
+The checksums in `metrics.json` describe the original benchmark files. The [release bundle](../../README.md#data-layout) stores both models under `data/models/`. Updating the audio directory stored in DuckDB changed the database checksum and size. Replaying all 1,600 queries from the extracted bundle produced the same `rankings.csv` byte for byte.
+
 ## Comparison
 
 Both C++ runs fit Dense on the full local SHS subset with seed 42. The earlier results come from [archived predictions](../native/refit_all.csv). They are used only for comparison.

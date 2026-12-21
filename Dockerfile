@@ -65,7 +65,6 @@ WORKDIR /app
 COPY --from=frontend /web/dist web/dist
 EXPOSE 8080
 COPY assets assets
-COPY models models
 USER ubuntu
 ENTRYPOINT ["/opt/nvidia/nvidia_entrypoint.sh", "music_search"]
 CMD ["--help"]

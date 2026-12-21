@@ -1,11 +1,13 @@
 #include <rapidcsv.h>
 #include <spdlog/spdlog.h>
 
+#include <filesystem>
 #include <map>
 #include <set>
 #include <stdexcept>
 #include <utility>
 
+#include "common/paths.h"
 #include "io/npz.h"
 #include "training/train.h"
 
@@ -38,7 +40,7 @@ std::vector<ShsTrack> ShsCatalog() {
 }
 
 TrainingData LoadWorks() {
-  auto stats = ReadNpz("data/shs/int4/stats.npz");
+  auto stats = ReadNpz(std::filesystem::path(paths::kShsPacked) / "stats.npz");
   TrainingData data;
   data.metric.mean = std::move(stats.values.at("mean"));
   data.metric.stddev = std::move(stats.values.at("std"));
@@ -48,7 +50,7 @@ TrainingData LoadWorks() {
   std::map<int, std::vector<Recording>> groups;
   size_t frames = 0, active = 0;
   for (const auto& track : ShsCatalog()) {
-    auto arrays = ReadNpz("data/shs/int4/" + track.key + ".npz");
+    auto arrays = ReadNpz(std::filesystem::path(paths::kShsPacked) / (track.key + ".npz"));
     Recording example{track.artist, std::move(arrays.packed), {}};
     for (auto i : arrays.integers.at("eligible")) {
       if (i < 0 || size_t(i) >= example.frames.size() / kFrames ||

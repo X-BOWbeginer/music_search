@@ -20,8 +20,8 @@ struct Index {
 };
 
 void BuildIndex(const std::filesystem::path& path, const std::string& method,
-                const std::filesystem::path& features, const std::filesystem::path& folder,
-                const std::filesystem::path& model, bool prune = false);
+                const std::filesystem::path& features, const std::filesystem::path& model,
+                std::vector<Track> tracks);
 void RemoveRecording(Database& db, const std::string& id);
 Index LoadIndex(Database& db, const std::string& encoder_hash);
 Index LoadIndex(const std::filesystem::path& path, const std::filesystem::path& model = {});

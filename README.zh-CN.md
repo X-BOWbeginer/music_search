@@ -8,22 +8,47 @@
 
 **英文提交版** · [旧版 PDF](output/pdf/final_report.pdf) · [Markdown](FINAL_REPORT.md)
 
-报告介绍方法设计、实验结果和局限性。本指南介绍如何搭建环境和使用程序。如果只想搜索自己的曲库，完成第 1、2 节即可。
+报告介绍方法设计、实验结果和局限性。本指南介绍如何搭建环境和使用程序。第一次试用请从下方的[首次使用](#首次使用)开始。
 
-默认配置采用 Pooling 5 和 INT4，每个五秒片段保留 75 帧。旧版 25 帧曲库需从原始音频重新建库，请先保留旧数据库和工作副本中的个人录音。在独立目录准备[原始编码器](https://drive.google.com/file/d/1vzcyFxUnKU82LvzA71A2mP722p-BWdSn/view?usp=drive_link)和对应的新版曲库。没有新库时，可按第 2 节或第 4 节从音频建库。
+## 首次使用
 
-```text
-data/music.duckdb
-data/onnx/mert-l9.onnx
-```
+请在 Linux 或 WSL 2 终端里运行。需要 Git、GNU Make、Docker Compose 和 NVIDIA 显卡，详见 [Docker 环境](#1-在-docker-中开发)。已有源码时，在项目根目录执行最后两条命令即可。
 
 ```bash
+git clone https://github.com/X-BOWbeginer/music_search.git
+cd music_search
 make image
-make encoder
+make run CMD=nvidia-smi
+```
+
+确认命令列出了显卡后，运行下面两条命令。`make download` 会从 [Google Drive 下载 data.zip](https://drive.google.com/file/d/1qJmCPiw2APOy4RDhZPU4CEB5jUviM2v6/view?usp=sharing)（约 657 MiB）并自动解压。压缩包中包含两个模型文件、建好索引的 DuckDB 数据库，以及 [Covers80](https://www.ee.columbia.edu/~dpwe/LabROSA/projects/coversongs/covers80/) 中 80 首作品的 160 条 MP3 录音。
+
+```bash
+make download
 make serve
 ```
 
-[http://localhost:8080](http://localhost:8080) · [Web app and HTTP API (English)](README.md#search-in-the-browser) · [Library management and Reset Library (English)](README.md#library-management) · [Docker volumes (English)](README.md#3-build-a-deployment-image)
+如果 Google Drive 提示需要确认或限制自动下载，请通过上面的链接手动下载，将文件保存为 `build/data.zip`，再运行 `make download`。命令会直接使用本地文件，无需重新下载。
+
+打开 [localhost:8080](http://localhost:8080)，在 **Library** 中任选一条录音，点击 **Use as query**，截取五秒后点击 **Search library**。按 Ctrl+C 停服。下次只需运行 `make serve`。
+
+### 数据目录
+
+`make download` 会按[录音清单](assets/covers80.csv)检查压缩包，解压得到以下目录。命令不会覆盖已有的 `data/`。如果已在项目根目录手动解压，直接运行 `make serve` 即可。
+
+```text
+data/
+├── models/
+│   ├── mert-l9-pool5.onnx
+│   └── pool5_int4.npz
+└── covers80/
+    ├── music.duckdb
+    └── audio/<song>/<recording>.mp3
+```
+
+每个新安装的曲库都从这 160 条录音开始。首次启动会把数据库和 MP3 复制到 `local/library/`。此后网页中的增删和编辑都保存在这里。**Reset Library 会丢弃这些修改，将曲库恢复为最初的 160 条录音。**
+
+发布时用 `make package` 生成 `build/data.zip`。命令只打包清单指定的 163 个文件，排除个人曲库、SHS 训练数据、特征缓存和日志。如需指定其他 ZIP 直链，可用 `make download DATA_URL='…'`。
 
 ## 1. 在 Docker 中开发
 
@@ -34,33 +59,41 @@ make serve
 
 [开发镜像](Dockerfile)包含 Ubuntu 24.04、CUDA 12.8.1、cuDNN 9.7.1、GCC、CMake、Ninja、GDB 和 clang-format。编译和测试都在容器内进行。
 
-依次构建开发镜像、检查容器能否识别 GPU，然后编译并运行测试。
+完成[首次使用](#首次使用)中的环境配置后，可以通过 `make test` 编译项目并运行测试。
 
-```bash
-make image
-make run CMD=nvidia-smi
-make test
-```
-
-首次构建需要联网。CMake 通过 [FetchContent](cmake/Dependencies.cmake) 下载指定版本的 CLI11、rapidcsv、GoogleTest 和 [ONNX Runtime GPU 1.22.0](cmake/OnnxRuntime.cmake)。基础测试无需下载模型或准备实验数据。如果本地已有示例 MP3、模型和 Covers80 索引，CTest 还会运行一次真实音频检索测试。
+首次构建需要联网。CMake 通过 [FetchContent](cmake/Dependencies.cmake) 按 Git 版本标签获取 CLI11、rapidcsv、GoogleTest 和 [spdlog、cpp-httplib、nlohmann/json](cmake/Server.cmake) 的源码。[DuckDB 1.4.4](cmake/Server.cmake) 和 [ONNX Runtime GPU 1.22.0](cmake/OnnxRuntime.cmake) 使用各自发布页提供的 Linux 预编译库。测试套件会使用 GPU。依赖编码器或示例曲库的测试会在相应文件就绪时运行。
 
 ### 常用命令
 
 | 命令 | 用途 |
 |---|---|
 | `make` 或 `make build` | 配置项目，增量编译 C++ 和 CUDA 代码。 |
-| `make test` | 编译并运行 CTest。用 `make test ARGS='-R help'` 可以只运行三个命令行工具的帮助测试。 |
+| `make test` | 编译并运行 CTest。用 `make test ARGS='-R help'` 可以只运行命令行工具的帮助测试。 |
 | `make clean` | 清理编译产物，保留已下载的依赖和数据。 |
 | `make shell` | 进入 GPU 容器的 Bash 终端，输入 `exit` 退出。 |
 | `make run CMD='music_search --help'` | 在开发环境中执行指定命令。 |
 | `make image` | 在宿主机上构建开发镜像。工具链更新后可重新执行。 |
+| `make web` | 单独构建前端，不使用 GPU。 |
+| `make download` | 优先使用 `build/data.zip`，没有本地包时从 Google Drive 下载并安装。 |
+| `make package` | 将两个模型、Covers80 索引与 160 条 MP3 打包到 `build/data.zip`。 |
+| `make serve` | 打开持久化曲库并启动网页服务。 |
+| `make e2e` | 针对已运行的网页服务执行浏览器测试。 |
 | `make release` | 在宿主机上构建部署镜像。 |
 
-从宿主机执行开发命令时，[Makefile](Makefile) 会使用当前 Linux 用户和用户组的 ID 启动[临时 Compose 容器](https://docs.docker.com/reference/cli/docker/compose/run/)。[Compose](compose.yaml) 将项目根目录挂载到容器内的 `/workspace`。退出容器后，源码修改、编译产物和 `data/` 下的文件都会保留在宿主机上。传入文件路径时，请使用相对于项目根目录的路径。
+从宿主机执行开发命令时，[Makefile](Makefile) 会使用当前 Linux 用户和用户组的 ID 启动[临时 Compose 容器](https://docs.docker.com/reference/cli/docker/compose/run/)。[Compose](compose.yaml) 将项目根目录挂载到容器内的 `/workspace`。退出容器后，源码修改、编译产物和 `data/`、`local/` 下的文件都会保留在宿主机上。传入文件路径时，请使用相对于项目根目录的路径。
 
 [CMake 开发预设](CMakePresets.json) 会针对容器可见的 GPU 编译，保留调试符号，并将编译产物写入独立目录 `build/docker/`。更换 GPU 架构后，运行 `make build BUILD_ARGS=--clean-first` 重新编译 CUDA 内核。
 
-`index`、`search`、`benchmark`、`encode` 和 `train` 都会先编译所需工具。用 `ARGS` 传递参数。路径中有空格时可写成 `make search ARGS='"data/my query.wav" --top 5'`。
+`index`、`search`、`benchmark`、`encode` 和 `train` 都会先编译所需工具。用 `ARGS` 传递参数。路径中有空格时可写成 `make search ARGS='"local/my query.wav" --top 5'`。
+
+### 首次启动常见错误
+
+| 报错 | 检查方法 |
+|---|---|
+| `Refusing to overwrite an existing data directory` | 按上面的结构检查 `data/`。如果数据齐全，直接启动服务。 |
+| `Missing Covers80 audio` | 先从同一压缩包补齐提示中缺失的 MP3，再初始化或重置。 |
+| `A complete, closed seed database is required` | 检查 `data/covers80/music.duckdb`，关闭正在写入该文件的进程。 |
+| `Model mismatch` | 使用与数据库来自同一压缩包的 ONNX 模型和 Dense 权重。 |
 
 ### VS Code
 
@@ -68,23 +101,43 @@ make test
 
 ## 2. 搜索自己的曲库
 
-**[从 Google Drive 下载 mert-l9.onnx](https://drive.google.com/file/d/1vzcyFxUnKU82LvzA71A2mP722p-BWdSn/view?usp=drive_link)**（约 242 MiB）。
+### 命令行检索
+
+命令行默认检索初始 Covers80 数据库。可以直接使用数据包里的录音。
 
 ```bash
-mkdir -p data/onnx data/music
+make search ARGS='data/covers80/audio/A_Whiter_Shade_Of_Pale/annie_lennox+Medusa+03-A_Whiter_Shade_Of_Pale.mp3 --start 2.38 --top 10'
 ```
 
-将下载的模型保存为 `data/onnx/mert-l9.onnx`。把要建立索引的录音放进 `data/music/`，另外准备一个查询文件 `data/query.wav`。快速试用时，也可以直接用曲库中的录音作为查询。程序支持 MP3、WAV、FLAC 和 Ogg，每段录音至少需要五秒。
-
-先运行 `make encoder` 生成 `data/onnx/mert-l9-pool5.onnx`。仓库已包含[训练好的检索权重](models/pool5_int4.npz)。先为曲库建立一次本地索引，再运行搜索命令。换查询时只需重复第二条命令。曲库内容或检索权重发生变化后，需要重建索引。
-
-```bash
-make index ARGS='--folder data/music --database data/native/mine.duckdb'
-make search ARGS='data/query.wav --start 0 --top 10 --database data/native/mine.duckdb'
-make serve ARGS='--database data/native/mine.duckdb'
-```
+如果要用自己的录音查询，将至少五秒的音频保存为 `local/query.wav`，运行 `make search ARGS='local/query.wav --top 10'`。要搜索包含新增和编辑记录的曲库，请使用网页。
 
 每条结果包含排名、录音 ID、相似度分数、建议播放的起止时间（秒）和录音名称。程序从 `--start` 指定的位置读取五秒音频。可以在一条命令里传入多个查询文件，共用同一份模型和索引。如果索引中包含查询所用的原始录音，搜索结果也可能返回它。
+
+### 网页搜索
+
+打开 [localhost:8080](http://localhost:8080)。点击 **Record audio** 录音，录满五秒后可随时点击 **Stop recording**。也可以选择 **Upload audio** 打开音频文件，或在曲库中点击 **Use as query**。三种方式都能拖动选区、试听并截取五秒。点击 **Search library** 后，浏览器只提交选中的五秒。点击搜索结果可从建议的匹配位置开始播放。
+
+浏览器录音需要麦克风权限和 localhost 或 HTTPS。端口被占用时，可以用 `make serve PORT=8081` 改用 8081。
+
+### 曲库管理
+
+打开 **Library** 可以按标题或艺人查找录音，排序、试听和管理歌曲。连接到同一服务的浏览器共享一份曲库。本地应用没有注册、登录或分用户保存的功能。
+
+| 操作 | 对曲库的影响 |
+|---|---|
+| **Upload audio** | 仅用于临时查询，曲库内容不变。 |
+| **Add music** | 保存整条录音并在后台建立索引。每批最多 32 个文件，合计不超过 80 MiB。单条时长 5 秒至 15 分钟，采样率 8–96 kHz，最多 8 声道。 |
+| **Edit / Delete** | 编辑标题或艺人，或删除录音、对应的索引和不再使用的音频副本。 |
+| **Reset Library** | 用初始曲库恢复工作副本。此操作会丢弃网页中所有新增、删除和编辑记录。 |
+
+一份新的工作副本约占 470 MiB。首次启动和重置都需要完整的 160 条源录音。备份前先停服，再复制整个工作目录，包括隐藏文件。同一目录只能由一个服务进程管理。程序接口见 [HTTP API](README.md#local-http-api)。
+
+| 路径 | 用途 |
+|---|---|
+| `data/models/` | 命令行与网页共用的编码器和 Dense 检索权重 |
+| `data/covers80/` | 初始化与重置时只读的数据库和 MP3 |
+| `local/library/` | 工作数据库、音频副本和隐藏的锁文件 |
+| `local/research/`、`local/logs/` | 本地实验、训练数据和保存的日志 |
 
 ### GPU 兼容性
 
@@ -92,60 +145,57 @@ make serve ARGS='--database data/native/mine.duckdb'
 
 当前搜索程序需要 NVIDIA GPU。[音频编码器](modules/audio/encoder.cc) 使用 [CUDA 执行提供程序](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html)，[DTW 检索](modules/cuda)也使用 CUDA 内核。更换 GPU 架构时，保留原来的模型文件即可。部署时选用覆盖目标 GPU 架构的镜像，开发时可在新机器上运行 `make build BUILD_ARGS=--clean-first` 重新编译。
 
-### 编码器格式与文件校验
+### 编码器格式
 
-本项目将 [Li 等人发布的 MERT-v1-330M](https://huggingface.co/m-a-p/MERT-v1-330M) 的前九层 Transformer 导出为 ONNX，沿用 [CC BY-NC 4.0 许可协议](https://creativecommons.org/licenses/by-nc/4.0/)。[转换工具](tools/pool5.mjs) 只将最后的分组长度从 15 改为 5，保留原始预训练权重。输入 `audio` 的形状为 `[1, 120080]`，采样率为 24 kHz，输出 `frames` 的形状为 `[1, 75, 1024]`。
-
-首次运行 `make encoder` 时需要原始导出文件。转换成功后，后续运行会直接校验 `mert-l9-pool5.onnx` 的 SHA-256，运行时只需保留转换后的编码器。原始下载文件可按以下命令校验。
-
-```bash
-echo 'afb783a9691f6151d5c5bd4f10d1ab4327ce3f875a6596c89327ddfe6d9487ba  data/onnx/mert-l9.onnx' | sha256sum -c -
-```
+ONNX 编码器包含 [Li 等人发布的 MERT-v1-330M](https://huggingface.co/m-a-p/MERT-v1-330M) 的前九层 Transformer，沿用 [CC BY-NC 4.0 许可协议](https://creativecommons.org/licenses/by-nc/4.0/)。模型每五个连续特征向量取一次平均。输入 `audio` 的采样率为 24 kHz，形状为 `[1, 120080]`，输出 `frames` 的形状为 `[1, 75, 1024]`。加载曲库时，程序会检查编码器和检索权重是否与索引匹配。
 
 ## 3. 构建部署镜像
 
-[多阶段 Dockerfile](Dockerfile) 使用与开发环境相同的工具链编译 Release 版本。最终镜像包含三个可执行程序、运行库、数据清单和检索权重。运行时挂载 `data/` 目录，提供编码器、音频和索引。[构建上下文配置](.dockerignore) 会排除本地数据、编译产物和 Git 历史。
+[部署镜像](Dockerfile)包含可执行文件、运行库、清单和网页。将 `data/` 只读挂载，给 `local/library/` 保留写权限。先停掉使用同一工作目录的其他服务。
 
 ```bash
 make release
+mkdir -p local/library
 docker run --rm --gpus all --user "$(id -u):$(id -g)" \
-  -v "$PWD/data:/app/data" music_search:local \
-  build --folder data/music --database data/native/mine.duckdb
-docker run --rm --gpus all --user "$(id -u):$(id -g)" \
-  -v "$PWD/data:/app/data:ro" music_search:local \
-  search data/query.wav --start 0 --top 10 --database data/native/mine.duckdb
+  -p 127.0.0.1:8080:8080 \
+  -v "$PWD/data:/app/data:ro" \
+  -v "$PWD/local/library:/app/local/library" \
+  --entrypoint music_search_server music_search:local --host 0.0.0.0
 ```
-
-如果已按第 2 节生成 `data/native/mine.duckdb`，构建镜像后就可以跳过建索引的步骤，直接执行最后一条搜索命令。镜像默认运行 `music_search`。要运行另外两个工具，在镜像名前加入 `--entrypoint music_search_encode` 或 `--entrypoint music_search_train`。
 
 构建部署镜像时，即使构建机没有 GPU，也可以为多种 GPU 架构编译。如果只需支持一种[计算能力（Compute Capability）](https://developer.nvidia.com/cuda/gpus)，可以显式指定目标。例如，针对计算能力 8.9 的显卡，运行 `make release CUDA_ARCHITECTURES=89`。
 
 ## 4. 运行 Covers80 基准测试
 
-把 160 条 MP3 原始录音放入 `data/audio/coversongs/covers32k/`。评测使用固定的[录音清单](assets/covers80.csv)和[五秒查询位置](assets/queries.csv)。
+数据包已经包含完整索引与 MP3。[录音清单](assets/covers80.csv)指定 160 条录音，[查询清单](assets/queries.csv)指定五秒片段的位置。安装后只需执行一条命令。
 
 ```bash
-make encode
-make index
 make benchmark ARGS='--output build/rankings.csv'
 ```
 
-编码器将临时特征保存在 `data/native/features/`，建库生成 `data/music.duckdb`。已有新库和 MP3 时，只需运行最后一条命令。默认直接从原始 MP3 编码查询，另加 `--features data/native/features` 才会使用临时缓存。每条查询搜索另一侧的 80 个候选版本，共 1,600 条。可对照[逐条排名与播放区间](results/pool5_int4/rankings.csv)。网页服务不需要这些临时特征。
+若要重新建库，运行 `make encode` 将特征缓存到 `local/research/covers80/features/`，再用 `make index` 生成 `local/research/covers80/music.duckdb`。通过 `make benchmark ARGS='--database local/research/covers80/music.duckdb'` 评测新库。
+
+每条查询搜索 80 条候选录音。在 1,600 条查询中，[本次评测](results/pool5_int4/README.md)有 920 条首位命中，1,199 条进入前十。另见[逐条排名与试听区间](results/pool5_int4/rankings.csv)。
 
 ## 5. 重新训练 Dense 度量
 
-在独立的工作目录中，把 52 个 SHS 原始 Parquet 文件放进 `data/shs/corpus/`。本次使用[录音清单](assets/shs_split.csv)中可用的全部 2,400 条录音，包含曲名可能与测试集重叠的作品。MERT 保持冻结，Dense 从单位矩阵开始训练。
+这一步只在重新训练检索权重时需要。安装数据包后，将 [SHS100K-A2A 的 corpus 目录](https://huggingface.co/datasets/Wissam42/SHS100K-A2A/tree/main/corpus)下的 52 个 `test-*-of-00052.parquet` 文件直接放在 `local/research/shs/corpus/` 中，合计约 24.7 GB。只需下载 `corpus`。训练使用[清单](assets/shs_split.csv)中的 2,400 条录音，其中可能包含与 Covers80 同名的作品。MERT 保持冻结，线性变换从单位矩阵开始训练。
 
 ```bash
 make prepare
 make pack ARGS='--discard-intermediate'
-make train ARGS='data/native/refit.npz 7 42'
-make encode
-make index ARGS='--method data/native/refit.npz --database data/native/refit.duckdb'
-make benchmark ARGS='--database data/native/refit.duckdb --output build/refit.csv'
+make train ARGS='local/research/shs/refit.npz 7 42'
 ```
 
-只有离线导入工具使用 [FFmpeg](cmake/ShsAudio.cmake)，由 CMake FetchContent 固定版本并校验。`make pack` 重新估计各维均值和标准差，将训练输入压缩到 `data/shs/int4/`。可选参数 `--discard-intermediate` 会逐个验证 INT4 文件，再移除对应的临时 FP16 特征，保留源音频。新训练不会覆盖现有权重。用 `make serve ARGS='--database data/native/refit.duckdb'` 启动新模型的网页。
+以下命令在独立的实验数据库上评测新权重。
+
+```bash
+make encode
+make index ARGS='--method local/research/shs/refit.npz --database local/research/covers80/refit.duckdb'
+make benchmark ARGS='--database local/research/covers80/refit.duckdb --output build/refit.csv'
+```
+
+只有离线导入工具使用 [FFmpeg](cmake/ShsAudio.cmake)，由 CMake 按 Git 标签 `n8.1.4` 获取源码。`make pack` 重新估计各维均值和标准差，将训练输入压缩到 `local/research/shs/int4/`。可选参数 `--discard-intermediate` 会逐个验证 INT4 文件，再移除对应的临时 FP16 特征，保留源音频。新训练不会覆盖现有权重。网页继续使用 `data/models/pool5_int4.npz`。
 
 ## 源码导览
 

@@ -26,36 +26,31 @@ fs::path Next(const fs::path& directory) { return directory / "next.duckdb"; }
 
 void CopySeedAudio(Database& db, const fs::path& root, const fs::path& audio, size_t expected) {
   const auto settings = db.Query("SELECT collection, audio_root FROM settings");
-  if (settings.size() != 1 || (settings[0][0] != "covers80" && settings[0][0] != "folder"))
-    throw std::runtime_error("Expected a Covers80 or folder database as the seed");
-  const bool covers = settings[0][0] == "covers80";
+  if (settings.size() != 1 || settings[0][0] != "covers80")
+    throw std::runtime_error("Expected the Covers80 seed database");
   db.Query("ALTER TABLE recordings ADD COLUMN title VARCHAR");
   db.Query("UPDATE recordings SET title = works.title FROM works WHERE work_id = works.id");
-  size_t missing = 0, copied = 0;
-  for (const auto& row : db.Query("SELECT id, name, source_hash FROM recordings")) {
+  size_t copied = 0;
+  for (const auto& row : db.Query("SELECT id, name FROM recordings")) {
     Track track{row[0], row[1], {}};
     track.root = settings[0][1];
-    track.covers80 = covers;
+    track.covers80 = true;
     const auto original = AudioPath(track, root);
-    std::string name, hash = row[2];
-    if (!original.empty()) {
-      ++copied;
-      hash = db.FileHash(original);
-      if (!covers && hash != row[2]) throw std::runtime_error("Seed audio and index differ");
-      name = hash + AudioExtension(original);
-      const auto destination = audio / name;
-      if (fs::is_symlink(destination)) throw std::runtime_error("Invalid managed audio path");
-      if (!fs::exists(destination) || db.FileHash(destination) != hash) {
-        auto temporary = audio / ("incoming" + AudioExtension(original));
-        fs::remove(temporary);
-        fs::copy_file(original, temporary);
-        if (db.FileHash(temporary) != hash)
-          throw std::runtime_error("Seed audio changed during copy");
-        fs::rename(temporary, destination);
-      }
-    } else {
-      ++missing;
+    if (original.empty())
+      throw std::invalid_argument("Missing Covers80 audio: " + track.name + ".mp3");
+    const auto hash = db.FileHash(original);
+    const auto name = hash + ".mp3";
+    const auto destination = audio / name;
+    if (fs::is_symlink(destination)) throw std::runtime_error("Invalid managed audio path");
+    if (!fs::exists(destination) || db.FileHash(destination) != hash) {
+      auto temporary = audio / "incoming.mp3";
+      fs::remove(temporary);
+      fs::copy_file(original, temporary);
+      if (db.FileHash(temporary) != hash)
+        throw std::runtime_error("Seed audio changed during copy");
+      fs::rename(temporary, destination);
     }
+    ++copied;
     db.Query("UPDATE recordings SET name = ?, source_hash = ? WHERE id = ?",
              {name, hash, track.id});
   }
@@ -64,7 +59,6 @@ void CopySeedAudio(Database& db, const fs::path& root, const fs::path& audio, si
   db.Query("ALTER TABLE settings ADD COLUMN seed_files INTEGER");
   db.Query("UPDATE settings SET collection = 'managed', audio_root = 'audio', seed_files = ?",
            {std::to_string(copied)});
-  if (missing) spdlog::warn("{} seed recordings are searchable without playback", missing);
 }
 
 }  // namespace

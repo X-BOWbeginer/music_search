@@ -8,6 +8,7 @@
 
 #include "audio/encoder.h"
 #include "common/constants.h"
+#include "common/paths.h"
 #include "evaluation/covers80.h"
 #include "io/catalog.h"
 #include "io/npz.h"
@@ -61,7 +62,7 @@ Metrics BenchmarkCovers80(const fs::path& index_path, const fs::path& features,
       const auto count = track.offsets.size();
       std::vector<float> queries;
       if (encoder) {
-        const fs::path root = "data/audio/coversongs/covers32k";
+        const fs::path root = paths::kAudio;
         queries = EncodeQueries(*encoder, ReadAudio(root / (track.name + ".mp3")), track);
       } else {
         auto data = ReadNpz(features / (track.id + ".npz"), false);

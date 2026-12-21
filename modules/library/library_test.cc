@@ -11,7 +11,9 @@
 #include <string>
 #include <vector>
 
+#include "audio/encoder.h"
 #include "common/constants.h"
+#include "common/paths.h"
 #include "database/database.h"
 #include "io/npz.h"
 
@@ -78,14 +80,18 @@ std::string Contents(const fs::path& file) {
 
 TEST_F(TemporaryLibrary, PreservesEmptyAndEditedLibrariesAndRestoresSeed) {
   const auto project = fs::path(MUSIC_SEARCH_TEST_ASSETS).parent_path();
-  const auto model = project / "data/onnx/mert-l9-pool5.onnx";
+  const auto model = project / paths::kEncoder;
   if (!fs::is_regular_file(model)) GTEST_SKIP() << "Install the encoder for the GPU library test";
   const auto source = path / "source";
-  const auto song = source / "First.wav";
+  const auto track = Catalog(project / "assets").front();
+  const auto relative = track.name + ".mp3";
+  const auto song = source / relative;
+  const auto sample = project / paths::kAudio / relative;
+  if (!fs::is_regular_file(sample)) GTEST_SKIP() << "Install data.zip for the library test";
   const auto seed = path / "seed.duckdb";
   const auto dir = path / "library";
-  fs::create_directory(source);
-  WriteTone(song, 220);
+  fs::create_directories(song.parent_path());
+  fs::copy_file(sample, song);
   WriteTone(path / "new.wav", 330);
   const auto original = Contents(song);
   const auto upload = Contents(path / "new.wav");
@@ -93,12 +99,16 @@ TEST_F(TemporaryLibrary, PreservesEmptyAndEditedLibrariesAndRestoresSeed) {
   std::vector<float> weights(kDim * kDim);
   for (int i = 0; i < kDim; ++i) weights[i * kDim + i] = 1;
   WriteMetric(metric, std::vector<float>(kDim), std::vector<float>(kDim, 1), weights);
-  BuildIndex(seed, metric.string(), {}, source, model);
+  const auto excerpt = ReadAudio(song, 0);
+  WriteFeatures(path / (track.id + ".npz"), Encoder(model).Views(excerpt), kFrames,
+                std::vector<float>(kElements), {0});
+  BuildIndex(seed, metric.string(), path, model, {track});
+  EXPECT_THROW(Library(dir, seed, path / "missing", model), std::invalid_argument);
   const auto seed_bytes = Contents(seed);
   const auto clip = ReadAudio(path / "new.wav", 0);
   std::string first, added;
   {
-    Library library(dir, seed, {}, model);
+    Library library(dir, seed, source, model);
     ASSERT_EQ(library.Tracks().size(), 1u);
     const auto track = library.Tracks().front();
     first = track.id;
@@ -116,7 +126,7 @@ TEST_F(TemporaryLibrary, PreservesEmptyAndEditedLibrariesAndRestoresSeed) {
     EXPECT_TRUE(library.Search(clip).empty());
   }
   {
-    Library library(dir, seed, {}, model);
+    Library library(dir, seed, source, model);
     EXPECT_EQ(library.Stats().recordings, 0u);
     EXPECT_EQ(library.Stats().audio_bytes, 0u);
     size_t progress = 0;
@@ -134,7 +144,7 @@ TEST_F(TemporaryLibrary, PreservesEmptyAndEditedLibrariesAndRestoresSeed) {
     EXPECT_EQ(library.FindTrack(added).value().title, "My title");
   }
   {
-    Library library(dir, seed, {}, model);
+    Library library(dir, seed, source, model);
     auto hits = library.Search(clip);
     ASSERT_EQ(hits.size(), 1u);
     EXPECT_EQ(hits.front().track.id, added);
@@ -156,10 +166,10 @@ TEST_F(TemporaryLibrary, PreservesEmptyAndEditedLibrariesAndRestoresSeed) {
     EXPECT_EQ(Contents(copy), upload);
     EXPECT_EQ(library.Search(clip).at(0).track.id, added);
     fs::rename(path / "saved.duckdb", seed);
-    fs::rename(song, path / "saved.wav");
+    fs::rename(song, path / "saved.mp3");
     EXPECT_THROW(library.Reset(), std::invalid_argument);
     EXPECT_EQ(Contents(copy), upload);
-    fs::rename(path / "saved.wav", song);
+    fs::rename(path / "saved.mp3", song);
     library.Reset();
     EXPECT_FALSE(fs::exists(copy));
     ASSERT_EQ(library.Tracks().size(), 1u);

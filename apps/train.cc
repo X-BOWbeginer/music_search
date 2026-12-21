@@ -23,7 +23,7 @@ int main(int argc, char** argv) try {
   app.add_option("seed", seed, "Sampler seed")->capture_default_str();
   CLI11_PARSE(app, argc, argv);
 
-  if (output.empty()) output = "models/pool5_int4.npz";
+  if (output.empty()) output = "local/research/shs/refit.npz";
   if (output.extension() != ".npz" || fs::exists(output)) {
     throw std::invalid_argument("Choose a new .npz output path");
   }

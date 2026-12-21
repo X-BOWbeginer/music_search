@@ -3,12 +3,13 @@ foreach(tool music_search music_search_train music_search_pack music_search_enco
 endforeach()
 add_test(NAME cli.invalid_top COMMAND music_search search example.wav --top 3x)
 set_tests_properties(cli.invalid_top PROPERTIES PASS_REGULAR_EXPRESSION "--top: Value 3x")
-add_test(NAME cli.conflicting_inputs COMMAND music_search build --folder . --features . --database test.duckdb)
-set_tests_properties(cli.conflicting_inputs PROPERTIES PASS_REGULAR_EXPRESSION "excludes --folder")
+add_test(NAME cli.custom_metric_requires_database COMMAND music_search build --method new.npz)
+set_tests_properties(cli.custom_metric_requires_database PROPERTIES PASS_REGULAR_EXPRESSION "separate --database")
 
-set(sample "data/audio/coversongs/covers32k/A_Whiter_Shade_Of_Pale/annie_lennox+Medusa+03-A_Whiter_Shade_Of_Pale.mp3")
-if(EXISTS "${PROJECT_SOURCE_DIR}/${sample}" AND EXISTS "${PROJECT_SOURCE_DIR}/data/music.duckdb"
-   AND EXISTS "${PROJECT_SOURCE_DIR}/data/onnx/mert-l9-pool5.onnx")
+set(sample "data/covers80/audio/A_Whiter_Shade_Of_Pale/annie_lennox+Medusa+03-A_Whiter_Shade_Of_Pale.mp3")
+if(EXISTS "${PROJECT_SOURCE_DIR}/${sample}" AND EXISTS "${PROJECT_SOURCE_DIR}/data/covers80/music.duckdb"
+   AND EXISTS "${PROJECT_SOURCE_DIR}/data/models/pool5_int4.npz"
+   AND EXISTS "${PROJECT_SOURCE_DIR}/data/models/mert-l9-pool5.onnx")
   add_test(NAME integration.audio_search COMMAND music_search search "${sample}" --start 2.3805625 --top 1)
   set_tests_properties(integration.audio_search PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
                        PASS_REGULAR_EXPRESSION "00_1.+2[.][34].+7[.][34]")

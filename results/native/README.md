@@ -33,4 +33,4 @@ Every changed target rank moved by one position. All three changed first choices
 
 Both runs recomputed 1,024 means and standard deviations from the cached SHS features. All four arrays matched their archived counterparts byte for byte. Each matrix started at the identity. The [epoch log](training.csv) records 99 updates per epoch on 1,165 filtered recordings and 132 on all 2,400 eligible recordings. Seven epochs took 49.0 and 68.5 seconds respectively, including loading and saving. Each gradient update used the positive alignment and five hard negatives, with the recovered score checked against GPU DTW.
 
-These refits used a new draw of training batches. The tables link to the archived predictions. The repository ships only the [current Dense checkpoint](../../models/pool5_int4.npz).
+These refits used a new draw of training batches. The tables link to the archived predictions. The [data bundle](../../README.md#first-run) contains the current Dense checkpoint at `data/models/pool5_int4.npz`.

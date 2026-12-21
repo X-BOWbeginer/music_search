@@ -8,6 +8,7 @@
 
 #include "audio/encoder.h"
 #include "common/constants.h"
+#include "common/paths.h"
 #include "database/database.h"
 #include "io/npz.h"
 #include "training/decode.h"
@@ -34,7 +35,7 @@ bool Active(const float* samples) {
 
 void Prepare(const fs::path& corpus) {
   constexpr int kBlock = kSeconds * kRate;
-  const fs::path output = "data/shs/pool5";
+  const fs::path output = paths::kShsRaw;
   fs::create_directories(output);
   std::set<std::string> expected;
   for (const auto& track : ShsCatalog()) expected.insert(track.key);
@@ -43,7 +44,7 @@ void Prepare(const fs::path& corpus) {
     if (entry.path().extension() == ".parquet") shards.insert(entry.path());
   }
   Database db(":memory:", Database::Mode::kReadWrite);
-  Encoder encoder("data/onnx/mert-l9-pool5.onnx");
+  Encoder encoder(paths::kEncoder);
   auto start = std::chrono::steady_clock::now();
   int blocks = 0, eligible = 0, completed = 0;
   for (const auto& shard : shards) {

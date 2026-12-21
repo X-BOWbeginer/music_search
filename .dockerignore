@@ -5,7 +5,6 @@
 modules/**/*_test.cc
 !apps/**
 !assets/**
-!models/pool5_int4.npz
 
 !web/package.json
 !web/package-lock.json
