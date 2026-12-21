@@ -4,37 +4,118 @@
 
 Music Search uses five seconds of audio to retrieve other performances of the same song. It ranks the recordings in a library and estimates the start and end of the matching phrase in each one. The C++17 implementation builds and runs in Docker on Linux or WSL 2.
 
-## Project report
+[User guide — Run the web app](#user-guide) · [Developer guide — Open the Dev Container](#developer-guide)
 
-**English course submission** · [Earlier PDF](output/pdf/final_report.pdf) · [Markdown](FINAL_REPORT.md)
+**Project report** · [English submission](FINAL_REPORT.md) · [简体中文](FINAL_REPORT.zh-CN.md)
 
-**简体中文** · [Earlier PDF](output/pdf/final_report.zh-CN.pdf) · [Markdown](FINAL_REPORT.zh-CN.md)
+## User guide
 
-The report covers the design, experiments and limitations. For setup, see [First run](#first-run).
+### First run
 
-## First run
+Use a Linux or WSL 2 terminal. You need an x86-64 machine with an NVIDIA GPU and a compatible driver, Git, GNU Make and Docker with [Compose GPU support](https://docs.docker.com/reference/compose-file/container-spec/#gpus). The first build needs internet access.
 
-Use a Linux or WSL 2 shell with Git, GNU Make, Docker Compose and an NVIDIA GPU. See [Docker setup](#1-develop-in-docker) for prerequisites. If you already have the source, run the last two commands from the project root.
+- **Linux** — Configure Docker with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
+- **WSL 2** — Enable [Docker Desktop’s WSL 2 backend](https://docs.docker.com/desktop/features/gpu/) and [integration with your distribution](https://docs.docker.com/desktop/features/wsl/). Keep the project in the Linux filesystem.
+
+If you already have the source, open the project root and skip the clone step.
 
 ```bash
 git clone https://github.com/X-BOWbeginer/music_search.git
 cd music_search
-make image
-make run CMD=nvidia-smi
 ```
 
-Once your GPU appears, run the commands below. `make download` retrieves [data.zip from Google Drive](https://drive.google.com/file/d/1qJmCPiw2APOy4RDhZPU4CEB5jUviM2v6/view?usp=sharing) (657 MiB) and installs it. The archive contains both models, a ready-to-search DuckDB index and all 160 MP3 recordings of the 80 works in [Covers80](https://www.ee.columbia.edu/~dpwe/LabROSA/projects/coversongs/covers80/).
+Run these commands from the project root. `make download` fetches the models and sample library (about 657 MiB) and overwrites matching files in `data/`.
 
 ```bash
-make download
+make image
+make download  # Skip for manual setup or if data/ is already complete.
 make serve
 ```
 
-Open [localhost:8080](http://localhost:8080). Select **Library → Use as query** on a recording, choose five seconds and click **Search library**. Stop the server with Ctrl+C. For later sessions, run `make serve`.
+For **manual setup**, [download data.zip from Google Drive](https://drive.google.com/file/d/1qJmCPiw2APOy4RDhZPU4CEB5jUviM2v6/view?usp=sharing) and extract it into the **project root** before running `make serve`. The `data/` directory should sit next to `Makefile` and contain `models/` and `covers80/`.
 
-### Data layout
+Once the server starts, leave the terminal open and go to [localhost:8080](http://localhost:8080). Open **Library**, choose a recording and click **Use as query**. Drag the five-second selection, click **Search library** and select a result to hear the match.
 
-Each `make download` replaces `build/data.zip` with a fresh download and overwrites matching files under `data/`.
+Press `Ctrl+C` to stop the server. **Next time, run only `make serve`.** If port 8080 is busy, run `make serve PORT=8081` and open [localhost:8081](http://localhost:8081).
+
+### Search in the browser
+
+You can also select **Upload audio** to open a file or **Record audio** to use your microphone. Record for at least five seconds before selecting **Stop recording**. Microphone access requires localhost or HTTPS and your permission.
+
+Preview the selection before searching. Only the selected five seconds are sent for a search. You can play the full recording from any result.
+
+### Library management
+
+Open **Library** in the header to browse recordings, filter by title or artist, sort the list and play a track. **Use as query** opens the five-second editor. **Upload audio** on the search page sends only a temporary query.
+
+| Action | Effect on the working library |
+|---|---|
+| **Add music** | Save full recordings and index them in the background. Choose up to 32 files totaling at most 80 MiB per batch. |
+| **Edit** | Change the title or artist of one recording. Other versions keep their labels. |
+| **Delete** | Confirm removal of the recording, its frame vectors and any copy of its audio no longer in use. An empty library stays empty across restarts. |
+| **Reset Library** | Restore the original 160 recordings. This permanently discards uploads and edits and brings back deleted recordings. |
+
+**Add music** accepts MP3, WAV, FLAC, Ogg, Opus, M4A, AAC, WebM and AIFF. Each recording must be 5 seconds to 15 minutes long, at 8–96 kHz with up to eight channels. The importer skips byte-identical files and reports invalid files individually. Closing the dialog lets the import continue. Restarting the server interrupts it.
+
+The first launch copies the database and 160 MP3s to `local/library/` (about 470 MiB). All browsers connected to the server share that library. The server needs all 160 source MP3s for initialization and reset.
+
+To back up your changes, stop the server and copy the entire `local/library/` directory, including hidden files. Only one server can use that directory at a time.
+
+### Common first-run errors
+
+| Message | What to check |
+|---|---|
+| `Missing Covers80 audio` | Restore the indicated MP3 from the same archive before initialization or reset. |
+| `A complete, closed seed database is required` | Check `data/covers80/music.duckdb` and close any processes writing to it. |
+| `Model mismatch` | Use the ONNX file and Dense weights from the same bundle as the database. |
+
+## Developer guide
+
+### 1. Develop in Docker
+
+1. **On the host**, check the [prerequisites](#first-run). If you already tried the app, stop it with `Ctrl+C` and reuse the image and data. For a new checkout, follow [First run](#first-run) to build the image and install the data automatically or manually.
+2. **In VS Code**, install the [Dev Containers extension](https://code.visualstudio.com/docs/devcontainers/create-dev-container) and open the repository from Linux or WSL 2. Press `Ctrl+Shift+P` and select **Dev Containers: Reopen in Container**.
+3. **In the container**, wait for the automatic `make build` to finish. Open the integrated terminal in `/workspace` and run `make test`. To try the web app, run `make serve` and open the forwarded port 8080 in your browser.
+
+The [Dev Container configuration](.devcontainer/devcontainer.json) opens the [Compose](compose.yaml) `dev` service. It configures C++ IntelliSense with `/workspace/build/docker/compile_commands.json` and forwards port 8080. The service mounts the project root at `/workspace`, so the editor and CMake see the same paths. Your source, build outputs, `data/` and `local/` stay in the host checkout.
+
+The [development image](Dockerfile) includes Ubuntu 24.04, CUDA 12.8.1, cuDNN 9.7.1, GCC, CMake, Ninja, GDB, clang-format and Node.js. Docker, CMake and npm install the [third-party dependencies](#third-party-dependencies) during the first build.
+
+#### Commands in the Dev Container
+
+Run these commands in the Dev Container terminal at `/workspace`. The [Makefile](Makefile) runs them directly in the active container.
+
+| Command | Action |
+|---|---|
+| `make` or `make build` | Configure and incrementally compile the C++ and CUDA targets. |
+| `make test` | Build and run CTest. Use `make test ARGS='-R help'` to run only the CLI help tests. |
+| `make clean` | Clean compiled targets while keeping downloaded dependencies and data. |
+| `make web` | Build the static web client in `web/dist/`. |
+| `make serve` | Build the client and server, then start the app on port 8080. |
+| `make download` | Download a fresh copy from Google Drive and overwrite the bundled files. |
+| `make package` | Package the two models, Covers80 index and 160 MP3s in `build/data.zip`. |
+
+CTest uses the GPU. Tests that need the encoder or sample library run when their inputs are present. The [dev preset](CMakePresets.json) compiles for the visible GPU with debug symbols in `build/docker/`. After switching GPU architectures, run `make build BUILD_ARGS=--clean-first` to recompile the CUDA kernels.
+
+#### Commands on the host
+
+Use a Linux or WSL 2 terminal in the project root for these tasks.
+
+| Command | Action |
+|---|---|
+| `make image` | Rebuild the development image after a toolchain change. |
+| `make run CMD=nvidia-smi` | Check which GPUs Docker can access. |
+| `make shell` | Open a temporary GPU container for command-line development. Use `exit` to leave. |
+| `make e2e` | Run the [browser tests](web/tests) against a running app. |
+| `make release` | Build the optional [deployment image](#3-build-a-deployment-image). |
+
+For an end-to-end test, run `make serve` in one host terminal and `make e2e` in another. If you changed the port, pass the same `PORT` value to both commands. Playwright runs in a separate container and submits real searches, so the library needs playable recordings.
+
+The host [Makefile](Makefile) also forwards development commands such as `make test` to a [temporary Compose container](https://docs.docker.com/reference/cli/docker/compose/run/) with your Linux user and group IDs. Pass paths relative to the project root.
+
+#### Data layout
+
+`make download` saves [data.zip from Google Drive](https://drive.google.com/file/d/1qJmCPiw2APOy4RDhZPU4CEB5jUviM2v6/view?usp=sharing) to `build/data.zip` and extracts the `data/` directory into the project root. It contains both models, a ready-to-search DuckDB index and all 160 MP3 recordings of the 80 works in [Covers80](https://www.ee.columbia.edu/~dpwe/LabROSA/projects/coversongs/covers80/).
 
 ```text
 data/
@@ -46,61 +127,20 @@ data/
     └── audio/<song>/<recording>.mp3
 ```
 
-Every new installation starts with the same 160 recordings. The first launch copies the database and MP3s into `local/library/`. Edits, uploads and deletions persist there. **Reset Library** discards those changes and restores the original 160 recordings.
+| Path | Purpose |
+|---|---|
+| `data/models/` | Encoder and Dense retrieval weights shared by the CLI and server |
+| `data/covers80/` | Read-only source database and MP3s for initialization and reset |
+| `local/library/` | Working database, audio files and a hidden lock marker |
+| `local/research/` and `local/logs/` | Optional experiments, training data and saved logs |
 
 For distribution, `make package` writes `build/data.zip` using an explicit list of 163 files. It excludes the working library, SHS training files, feature caches and logs.
 
-## 1. Develop in Docker
+### 2. Search and API
 
-Run commands from the repository root in a Linux or WSL 2 shell. The host needs GNU Make, Docker with [Compose GPU support](https://docs.docker.com/reference/compose-file/container-spec/#gpus), an x86-64 CPU and an NVIDIA GPU with a compatible driver.
+#### Search from the command line
 
-- On Windows, enable [Docker Desktop's WSL 2 backend](https://docs.docker.com/desktop/features/gpu/) and [integration with your distribution](https://docs.docker.com/desktop/features/wsl/). Keep the checkout in the Linux filesystem.
-- On Linux, configure Docker with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
-
-The [development image](Dockerfile) supplies Ubuntu 24.04, CUDA 12.8.1, cuDNN 9.7.1, GCC, CMake, Ninja, GDB and clang-format. All compilation and testing run inside Docker.
-
-After the [initial setup](#first-run), use `make test` to build the project and run the native tests.
-
-The first build needs internet access. Docker, CMake and npm install the [third-party dependencies](#third-party-dependencies) automatically. The test suite uses the GPU. Tests that need the encoder or sample library run when their inputs are present.
-
-### Daily commands
-
-| Command | Action |
-|---|---|
-| `make` or `make build` | Configure and incrementally compile the C++ and CUDA targets. |
-| `make test` | Build and run CTest. Use `make test ARGS='-R help'` to run only the CLI help tests. |
-| `make clean` | Clean compiled targets while keeping downloaded dependencies and data. |
-| `make shell` | Open Bash in the GPU container. Type `exit` to leave. |
-| `make run CMD='music_search --help'` | Run a command in the development environment. |
-| `make image` | Refresh the development image from the host after a toolchain change. |
-| `make web` | Build the static browser client in Docker without using a GPU. |
-| `make download` | Download a fresh copy from Google Drive and overwrite the bundled files. |
-| `make package` | Package the two models, Covers80 index and 160 MP3s in `build/data.zip`. |
-| `make serve` | Open the persistent library and start the web app. |
-| `make e2e` | Run Playwright against the running service. |
-| `make release` | Build the deployment image from the host. |
-
-The [Makefile](Makefile) runs development commands in a [temporary Compose container](https://docs.docker.com/reference/cli/docker/compose/run/) with your Linux user and group IDs. [Compose](compose.yaml) mounts this checkout at `/workspace`. Edits, build outputs and files in `data/` and `local/` persist on the host. Use paths relative to the checkout for file arguments.
-
-The [dev preset](CMakePresets.json) uses the visible GPU, debug symbols and a separate `build/docker/` directory. After switching GPU architectures, run `make build BUILD_ARGS=--clean-first` to recompile the CUDA kernels. The `index`, `search`, `benchmark`, `encode` and `train` targets build the tools first. Pass their options with `ARGS`, for example `make search ARGS='"local/my query.wav" --top 5'`.
-
-### Common first-run errors
-
-| Message | What to check |
-|---|---|
-| `Missing Covers80 audio` | Restore the indicated MP3 from the same archive before initialization or reset. |
-| `A complete, closed seed database is required` | Check `data/covers80/music.duckdb` and close any processes writing to it. |
-| `Model mismatch` | Use the ONNX file and Dense weights from the same bundle as the database. |
-
-### VS Code
-
-Open the Linux checkout in VS Code and select **Dev Containers: Reopen in Container**. The [Dev Container configuration](.devcontainer/devcontainer.json) uses the same Compose service, runs `make build` on creation and configures C++ IntelliSense from `build/docker/compile_commands.json`. In the [Dev Container](https://code.visualstudio.com/docs/devcontainers/create-dev-container) terminal, Make runs development commands directly in the active container.
-
-## 2. Search your own music
-
-### Search from the command line
-
-The CLI searches the original Covers80 database by default. To try a bundled MP3, run
+In the Dev Container, run the following command to search the original Covers80 database with a bundled MP3.
 
 ```bash
 make search ARGS='data/covers80/audio/A_Whiter_Shade_Of_Pale/annie_lennox+Medusa+03-A_Whiter_Shade_Of_Pale.mp3 --start 2.38 --top 10'
@@ -110,41 +150,11 @@ For your own query, place a recording of at least five seconds at `local/query.w
 
 Each result gives the rank, track ID, similarity score, suggested start and end times in seconds, and recording name. The engine reads five seconds starting at `--start`. Pass several query paths in one command to reuse the model and index. Interactive search includes the source recording when it is in the index.
 
-### Search in the browser
-
-The [first run](#first-run) starts the browser app. `make serve` builds the frontend in Docker automatically.
-
-Open [Music Search on localhost](http://localhost:8080). Select **Record audio** and record for at least five seconds. Select **Stop recording** when you finish. You can also upload an audio file or open **Library** and select **Use as query** on a recording. All three inputs use the same waveform editor. Drag the highlighted five-second window, preview the selection and select **Search library**. Only the selected five seconds are sent to the server. Choose a result to hear the estimated match. The player can also seek through the full recording. Browser microphone access requires localhost or HTTPS and permission from the user.
-
-The default host port is 8080. Use `make serve PORT=8081` to change it. The host command publishes the service on loopback. In a VS Code Dev Container, forward port 8080. Set `SPDLOG_LEVEL=debug` to include encoding and matching times. Service logs go to stderr. CLI search results remain on stdout.
-
-The server keeps one encoder and one gallery in memory. Concurrent searches share the same GPU buffers and execute one at a time. Health checks, metadata and playback run separately. The browser reflects completed library changes immediately. For a browser smoke test, start the service with playable recordings, then run `make e2e` from another WSL terminal. This starts a separate Playwright container and submits real search requests.
-
-#### Library management
-
-Open **Library** in the header to browse recordings, filter by title or artist, sort the list and play a track. **Use as query** opens the five-second editor. **Upload audio** on the search page sends only a temporary query.
-
-| Action | Effect on the working library |
-|---|---|
-| **Add music** | Save full recordings and index them in the background. Choose up to 32 MP3, WAV, FLAC or Ogg files totaling 80 MiB per batch. Each recording must be 5 seconds to 15 minutes long, at 8–96 kHz with up to eight channels. |
-| **Edit** | Change the title or artist of one recording. Other versions keep their labels. |
-| **Delete** | Confirm removal of the recording, its frame vectors and any copy of its audio no longer in use. An empty library stays empty across restarts. |
-| **Reset Library** | Confirm restoration from the seed. This brings back deleted recordings and permanently discards uploads and edits in the working library. |
-
-Allow about 470 MiB for a new working copy. The server requires every source MP3 for initialization and reset. All tabs connected to the same server share one working library.
-
-| Path | Purpose |
-|---|---|
-| `data/models/` | Encoder and Dense retrieval weights shared by the CLI and server |
-| `data/covers80/` | Read-only source database and MP3s for initialization and reset |
-| `local/library/` | Working database, audio files and a hidden lock marker |
-| `local/research/` and `local/logs/` | Optional experiments, training data and saved logs |
-
-Keep the working directory on persistent storage. To back it up, stop the server and copy the entire directory, including hidden files. Only one server can manage a given directory at a time.
-
-Only new recordings go through MERT. The importer skips byte-identical files, reports invalid files individually and updates search once per batch. Closing the dialog does not stop an import. A server restart interrupts an unfinished batch. The server prepares the replacement GPU gallery before committing an update, so it needs temporary memory for both galleries. The GPU figure in the dialog covers the resident frame vectors alone. Model and workspace allocations are additional. Removing a recording frees its unshared audio file. DuckDB can retain allocated space after deleting rows.
+The `index`, `search`, `benchmark`, `encode` and `train` targets build the tools first. Pass options with `ARGS`. Quote paths that contain spaces, as in `make search ARGS='"local/my query.wav" --top 5'`.
 
 #### Local HTTP API
+
+Run `make serve` in the Dev Container. Run the `curl` examples on the host using the forwarded port (8080 by default). Set `SPDLOG_LEVEL=debug` to log encoding and matching times. Service logs go to stderr and CLI search results go to stdout.
 
 | Method and path | Behavior |
 |---|---|
@@ -158,11 +168,11 @@ Only new recordings go through MERT. The importer skips byte-identical files, re
 | `POST /api/library/reset` | Send `{"confirm":true}` to restore the seed and discard working changes |
 | `POST /api/search` | Send `audio/wav` or a multipart file named `audio`. Receive up to ten ordered results and elapsed milliseconds. |
 | `GET /api/recordings/{id}` | Title, artist, duration, availability and playback URL |
-| `GET /api/recordings/{id}/audio` | Stream the original recording with byte-range support |
+| `GET /api/recordings/{id}/audio` | Stream audio with byte-range support. Use the returned `audio_url` for WAV previews when available. |
 
 Library writes require the `X-Music-Search: library` header. Browser requests must come from the same origin. During an import, further changes return HTTP 409. Search and playback remain available. Job progress lasts for the current server session.
 
-The query must be exactly five seconds of mono 16-bit PCM WAV at 8–192 kHz. The search request limit is 2 MiB. The browser decodes the selected file locally, mixes channels and sends the selected five seconds. The backend reads the clip from memory and resamples to 24 kHz with libsoxr. Browser input and playback support depend on the installed codecs. A higher score indicates a closer alignment. Scores are not calibrated probabilities.
+The query must be exactly five seconds of mono 16-bit PCM WAV at 8–192 kHz. The search request limit is 2 MiB. The browser decodes the selected file locally, mixes channels and sends the selected five seconds. The backend reads the clip from memory and resamples to 24 kHz with FFmpeg. Browser input and playback support depend on the installed codecs. A higher score indicates a closer alignment. Scores are not calibrated probabilities.
 
 ```bash
 curl --fail http://127.0.0.1:8080/api/health
@@ -172,19 +182,23 @@ curl --fail -H 'Content-Type: audio/wav' --data-binary @local/five-seconds.wav \
 
 This is a local application. It has no accounts or access control. Only mount trusted libraries and recordings you intend to make available to the listener.
 
-### GPU compatibility
+The server keeps one encoder and one gallery in memory. Concurrent searches share the same GPU buffers and execute one at a time. Health checks, metadata and playback run separately. The browser reflects completed library changes immediately.
+
+Only new recordings go through MERT. After each import batch the server prepares the replacement GPU gallery before committing the update, so it needs temporary memory for both galleries. The GPU figure in the dialog covers the resident frame vectors alone. Model and workspace allocations are additional. Removing a recording frees its unshared audio file. DuckDB can retain allocated space after deleting rows.
+
+#### GPU compatibility
 
 Use the same `mert-l9-pool5.onnx` across supported GPUs. The file contains the model graph and weights in standard ONNX format (opset 17). [ONNX Runtime](https://onnxruntime.ai/docs/execution-providers/) selects the implementation of each operation for the available hardware.
 
 The current search application requires an NVIDIA GPU. The [encoder](modules/audio/encoder.cc) uses the [CUDA execution provider](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html), and the [DTW search](modules/cuda) uses CUDA kernels. When switching GPU architectures, keep the model file. Use a deployment image that supports the target GPU or rebuild the development binaries with `make build BUILD_ARGS=--clean-first` on the new machine.
 
-### Encoder format
+#### Encoder format
 
 The ONNX encoder contains the first nine transformer layers of [MERT-v1-330M by Li et al.](https://huggingface.co/m-a-p/MERT-v1-330M) under the [CC BY-NC 4.0 license](https://creativecommons.org/licenses/by-nc/4.0/). It averages each group of five consecutive feature vectors. The 24 kHz input `audio` has shape `[1, 120080]` and the output `frames` has shape `[1, 75, 1024]`. When loading a library, the application checks that the encoder and retrieval weights match the index.
 
-## 3. Build a deployment image
+### 3. Build a deployment image
 
-The [deployment image](Dockerfile) contains the executables, runtime libraries, catalog and web client. Mount `data/` read-only and give the server write access to `local/library/`. Stop any other server using that working directory first.
+Run these commands **on the host** when preparing a release. The [deployment image](Dockerfile) contains the executables, runtime libraries, catalog and web client. Mount `data/` read-only and give the server write access to `local/library/`. Stop any other server using that working directory first.
 
 ```bash
 make release
@@ -198,9 +212,9 @@ docker run --rm --gpus all --user "$(id -u):$(id -g)" \
 
 The deployment build targets multiple GPU architectures because the image builder can run without a GPU. To build for one [compute capability](https://developer.nvidia.com/cuda/gpus), run a command such as `make release CUDA_ARCHITECTURES=89`.
 
-## 4. Run the Covers80 benchmark
+### 4. Run the Covers80 benchmark
 
-The bundle contains the complete search index and the MP3s used for the benchmark. The [catalog](assets/covers80.csv) selects 160 recordings and the [query manifest](assets/queries.csv) fixes each five-second excerpt.
+Run the benchmark **in the Dev Container**. The bundle contains the complete search index and the MP3s used for the benchmark. The [catalog](assets/covers80.csv) selects 160 recordings and the [query manifest](assets/queries.csv) fixes each five-second excerpt.
 
 ```bash
 make benchmark ARGS='--output build/rankings.csv'
@@ -208,11 +222,11 @@ make benchmark ARGS='--output build/rankings.csv'
 
 To rebuild the index for research, run `make encode` to cache features in `local/research/covers80/features/`, then `make index` to write `local/research/covers80/music.duckdb`. Select this copy with `make benchmark ARGS='--database local/research/covers80/music.duckdb'`.
 
-Each of the 1,600 queries searches 80 recordings. The [measured run](results/pool5_int4/README.md) ranked the correct version first for 920 queries and in the top ten for 1,199. The [per-query results](results/pool5_int4/rankings.csv) include playback intervals.
+Each of the 1,600 queries searches 80 recordings. The correct version ranked first for **927 queries** and in the top ten for **1,197**. See the [benchmark results](results/pool5_int4/README.md) and [per-query rankings and playback intervals](results/pool5_int4/rankings.csv).
 
-## 5. Refit the Dense metric
+### 5. Refit the Dense metric
 
-This step is optional. After installing the data bundle, put the 52 `test-*-of-00052.parquet` files from [SHS100K-A2A / corpus](https://huggingface.co/datasets/Wissam42/SHS100K-A2A/tree/main/corpus) directly in `local/research/shs/corpus/` (about 24.7 GB). Only the `corpus` directory is needed. The [manifest](assets/shs_split.csv) selects 2,400 recordings, including works whose titles may overlap Covers80. MERT stays frozen.
+To refit the retrieval weights, work **in the Dev Container**. After installing the data bundle, put the 52 `test-*-of-00052.parquet` files from [SHS100K-A2A / corpus](https://huggingface.co/datasets/Wissam42/SHS100K-A2A/tree/main/corpus) directly in `local/research/shs/corpus/` (about 24.7 GB). Only the `corpus` directory is needed. The [manifest](assets/shs_split.csv) selects 2,400 recordings, including works whose titles may overlap Covers80. MERT stays frozen.
 
 ```bash
 make prepare
@@ -228,13 +242,13 @@ make index ARGS='--method local/research/shs/refit.npz --database local/research
 make benchmark ARGS='--database local/research/covers80/refit.duckdb --output build/refit.csv'
 ```
 
-- `make prepare` enables [FFmpeg](cmake/ShsAudio.cmake) only for the offline importer. CMake fetches the source at Git tag `n8.1.4`. The importer decodes M4A from Parquet and saves temporary FP16 frames under `local/research/shs/pool5/`.
+- `make prepare` decodes M4A from Parquet and saves temporary FP16 frames under `local/research/shs/pool5/`.
 - `make pack` fits per-coordinate statistics on the full SHS subset and writes normalized INT4 inputs under `local/research/shs/int4/`. The optional flag removes each intermediate only after verifying its packed copy. The source audio stays intact.
 - `make train` starts Dense from the identity matrix. It refuses to overwrite an existing checkpoint. The web server continues to use the weights in `data/models/pool5_int4.npz`.
 
-## Third-party dependencies
+### Third-party dependencies
 
-### C++ and CUDA
+#### C++ and CUDA
 
 The [Dockerfile](Dockerfile) supplies the GPU runtime and Ubuntu 24.04 libraries. System libraries without a listed version use the package version available when the image is built. [CMake](cmake/Dependencies.cmake) fetches source dependencies by Git release tag and uses prebuilt Linux libraries for [DuckDB](cmake/Server.cmake) and [ONNX Runtime GPU](cmake/OnnxRuntime.cmake) by default.
 
@@ -243,18 +257,16 @@ The [Dockerfile](Dockerfile) supplies the GPU runtime and Ubuntu 24.04 libraries
 | ONNX Runtime GPU 1.22.0 | Runs the MERT encoder with the CUDA execution provider. |
 | CUDA Runtime, cuBLAS (CUDA 12.8.1) | Manage GPU memory and multiply matrices for training and frame similarity. The project implements [subsequence DTW](modules/cuda/alignment.cu) in CUDA. |
 | cuDNN 9.7.1.26 | Provides neural network operations for ONNX Runtime on the GPU. |
-| libsndfile | Decodes audio files and reads title and artist tags when present. |
-| libsoxr | Resamples audio to 24 kHz for MERT. |
+| [FFmpeg n8.1.4](cmake/FFmpeg.cmake) | Decodes audio, reads metadata and resamples audio for search, library imports and training. |
 | DuckDB 1.4.4 | Stores recording metadata and frame vectors. The offline importer also uses it to read Parquet files. |
 | libarchive | Reads and writes the ZIP containers used by NPZ weights and feature files. |
 | zlib (`zlib1g`) | Provides compression support in the deployment image. |
 | rapidcsv 8.84 | Parses the Covers80 catalog, query offsets and SHS training manifest. |
 | CLI11 2.5.0, spdlog 1.17.0 | Parse command-line options and log application events, respectively. |
 | cpp-httplib 0.28.0, nlohmann/json 3.12.0 | Serve the web app and HTTP API, and parse and serialize JSON. |
-| [FFmpeg n8.1.4](cmake/ShsAudio.cmake) | Only `make prepare` uses `libavformat`, `libavcodec`, `libswresample` and `libavutil` to decode and resample SHS audio. The server runs without FFmpeg. |
 | GoogleTest 1.17.0 | Runs the C++ and CUDA unit tests when `BUILD_TESTING` is enabled. |
 
-### Web client and browser tests
+#### Web client and browser tests
 
 The frontend builds with Node.js 22. This table lists the direct dependencies in [package.json](web/package.json). The [lockfile](web/package-lock.json) also records the versions of transitive dependencies.
 
@@ -269,7 +281,7 @@ The frontend builds with Node.js 22. This table lists the direct dependencies in
 | `@types/react` 18.3.27, `@types/react-dom` 18.3.7, `@types/audiobuffer-to-wav` 1.0.4 | Supply TypeScript declarations during development. |
 | `@playwright/test` 1.56.1 | Runs the browser tests with `make e2e`. |
 
-## Source map
+### Source map
 
 The [command-line programs](apps) and [web app](web) are the entry points. Each C++ module keeps its headers, implementation, CMake target and any unit tests together. For example, [audio](modules/audio) contains `audio.h`, `audio.cc` and `audio_test.cc`. Run `make test` to check the modules and the [CLI](apps/tests.cmake).
 

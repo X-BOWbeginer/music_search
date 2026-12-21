@@ -6,7 +6,7 @@
 
 ## Abstract
 
-Can five seconds of audio help a listener find another performance of a song and hear the matching phrase? We use MERT to encode a query as 75 ordered frames. A linear transformation learned from SHS100K-A2A recordings scores similarities between frames, and subsequence dynamic time warping aligns the query with each candidate. On 1,600 five-second Covers80 queries, the system ranked the correct recording first **57.50%** of the time and in the top ten **74.94%** of the time. That puts the correct performance among ten playable choices for nearly three in four queries. Our web interface supports recording, selecting a clip and previewing the suggested matches. The interface and search service run together in Docker.
+Can five seconds of audio help a listener find another performance of a song and hear the matching phrase? We use MERT to encode a query as 75 ordered frames. A linear transformation learned from SHS100K-A2A recordings scores similarities between frames, and subsequence dynamic time warping aligns the query with each candidate. On 1,600 five-second Covers80 queries, the system ranked the correct recording first **57.94%** of the time and in the top ten **74.81%** of the time. That puts the correct performance among ten playable choices for nearly three in four queries. Our web interface supports recording, selecting a clip and previewing the suggested matches. The interface and search service run together in Docker.
 
 ## 1. Introduction
 
@@ -150,13 +150,13 @@ All three methods used the same queries and candidate recordings. The MERT basel
 |---|---:|---:|---:|---:|
 | MERT baseline | 35.81% | 50.13% | 59.25% | 0.4353 |
 | CoverHunter | 22.56% | 40.88% | 49.88% | 0.3230 |
-| **Proposed method** | **57.50%** | **68.50%** | **74.94%** | **0.6336** |
+| **Proposed method** | **57.94%** | **68.38%** | **74.81%** | **0.6346** |
 
-The proposed method ranked the correct recording first for **920 of 1,600 queries**, 347 more than the MERT baseline. For another 70 queries, the correct recording ranked second.
+The proposed method ranked the correct recording first for **927 of 1,600 queries**, 354 more than the MERT baseline. For another 58 queries, the correct recording ranked second.
 
 ![Recall for all three methods rises as the number of results considered increases from one to ten.](docs/figures/comparison.png)
 
-*Figure 6. The proposed method reached 61.88% recall with just two results, exceeding the recall of both baselines at ten results.*
+*Figure 6. The proposed method reached 61.56% recall with just two results, exceeding the recall of both baselines at ten results.*
 
 ## 6. Conclusion and future work
 
