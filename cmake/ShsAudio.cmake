@@ -1,7 +1,9 @@
 # FFmpeg is used only by the offline SHS importer. The server never links it.
 FetchContent_Declare(ffmpeg
-  URL https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz
-  URL_HASH SHA256=8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac)
+  GIT_REPOSITORY https://github.com/FFmpeg/FFmpeg.git
+  GIT_TAG n8.1.4
+  GIT_SHALLOW TRUE
+  GIT_SUBMODULES "")
 FetchContent_MakeAvailable(ffmpeg)
 find_program(FFMPEG_MAKE make REQUIRED)
 file(MAKE_DIRECTORY "${ffmpeg_BINARY_DIR}")

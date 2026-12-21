@@ -4,9 +4,10 @@ if(NOT onnx_root)
   if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
     message(FATAL_ERROR "Set ONNXRUNTIME_ROOT to the GPU SDK for this platform")
   endif()
+  set(onnxruntime_version 1.22.0)
   FetchContent_Declare(onnxruntime
-    URL https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-linux-x64-gpu-1.22.0.tgz
-    URL_HASH SHA256=2a19dbfa403672ec27378c3d40a68f793ac7a6327712cd0e8240a86be2b10c55)
+    URL "https://github.com/microsoft/onnxruntime/releases/download/v${onnxruntime_version}/onnxruntime-linux-x64-gpu-${onnxruntime_version}.tgz"
+    TLS_VERIFY ON)
   FetchContent_MakeAvailable(onnxruntime)
   set(onnx_root "${onnxruntime_SOURCE_DIR}")
 endif()

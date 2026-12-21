@@ -15,7 +15,7 @@ FROM nvidia/cuda:12.8.1-devel-ubuntu24.04 AS toolchain
 ARG CUDNN_VERSION
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libcudnn9-cuda-12=${CUDNN_VERSION} \
-    ca-certificates cmake g++ ninja-build libarchive-dev libsndfile1-dev libsoxr-dev \
+    ca-certificates cmake g++ git ninja-build libarchive-dev libsndfile1-dev libsoxr-dev \
     && rm -rf /var/lib/apt/lists/*
 
 FROM toolchain AS dev
@@ -23,7 +23,7 @@ COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    clang-format gdb git \
+    clang-format gdb \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /workspace
 ENV MUSIC_SEARCH_DEV_CONTAINER=1 \

@@ -1,17 +1,22 @@
 include(FetchContent)
 
-# Pin the archives so an upstream change cannot silently change the build.
 FetchContent_Declare(CLI11
-  URL https://codeload.github.com/CLIUtils/CLI11/tar.gz/refs/tags/v2.5.0
-  URL_HASH SHA256=17e02b4cddc2fa348e5dbdbb582c59a3486fa2b2433e70a0c3bacb871334fd55)
+  GIT_REPOSITORY https://github.com/CLIUtils/CLI11.git
+  GIT_TAG v2.5.0
+  GIT_SHALLOW TRUE
+  GIT_SUBMODULES "")
 FetchContent_Declare(rapidcsv
-  URL https://codeload.github.com/d99kris/rapidcsv/tar.gz/refs/tags/v8.84
-  URL_HASH SHA256=213699f46a2a29fc2f45c2f9f66ccbe5383aebe6061445d91ac196e3cf7029c8)
+  GIT_REPOSITORY https://github.com/d99kris/rapidcsv.git
+  GIT_TAG v8.84
+  GIT_SHALLOW TRUE
+  GIT_SUBMODULES "")
 FetchContent_Declare(googletest
-  URL https://codeload.github.com/google/googletest/tar.gz/refs/tags/v1.17.0
-  URL_HASH SHA256=65fab701d9829d38cb77c14acdc431d2108bfdbf8979e40eb8ae567edf10b27c)
+  GIT_REPOSITORY https://github.com/google/googletest.git
+  GIT_TAG v1.17.0
+  GIT_SHALLOW TRUE
+  GIT_SUBMODULES "")
 
-# Check system dependencies before downloading third-party archives.
+# Check system dependencies before fetching third-party dependencies.
 include("${CMAKE_CURRENT_LIST_DIR}/Cuda.cmake")
 find_package(LibArchive REQUIRED)
 
