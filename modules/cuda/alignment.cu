@@ -3,18 +3,18 @@
 namespace music_search {
 
 // One block per query and candidate. Each lane evaluates a possible endpoint.
-__global__ void Align(const float* sim, const int* queries, const int* songs, int stride,
-                      double* out) {
+__global__ void Align(const float* sim, const int* songs, int stride, Match* out) {
   __shared__ double cost[3][kAlignmentThreads];
   __shared__ int start[3][kAlignmentThreads], length[3][kAlignmentThreads];
   int q = blockIdx.x, song = blockIdx.y, t = threadIdx.x;
-  int m = queries[q + 1] - queries[q], n = songs[song + 1] - songs[song];
-  const float* base = sim + queries[q] * stride + songs[song];
+  const int n = songs[song + 1] - songs[song];
+  const float* base = sim + size_t(q) * kFrames * stride + songs[song];
   double best = -1e30;
   int begin = 0, end = 0;
 
   // The widest path advances two columns per query step.
-  int overlap = 2 * (m - 1);
+  constexpr int overlap = 2 * (kFrames - 1);
+  static_assert(overlap < kAlignmentThreads);
   for (int left = 0; left < n; left += kAlignmentThreads - overlap) {
     int j = left + t;
     const float* x = base + j;
@@ -23,7 +23,7 @@ __global__ void Align(const float* sim, const int* queries, const int* songs, in
     start[0][t] = j;
     length[0][t] = 1;
     __syncthreads();
-    for (int i = 1; i < m; ++i) {
+    for (int i = 1; i < kFrames; ++i) {
       int cur = i % 3, prev = (i - 1) % 3, older = (i + 1) % 3;
       double cell = j < n ? fmax(0., 1. - x[i * stride]) : 1e30;
       double value = 1e30;
@@ -52,7 +52,7 @@ __global__ void Align(const float* sim, const int* queries, const int* songs, in
       previous = cell;
       __syncthreads();
     }
-    int last = (m - 1) % 3;
+    constexpr int last = (kFrames - 1) % 3;
     if (j < n && (left == 0 || t >= overlap)) {
       double score = 1. - cost[last][t] / length[last][t];
       if (score > best) {
@@ -65,7 +65,7 @@ __global__ void Align(const float* sim, const int* queries, const int* songs, in
     if (left + kAlignmentThreads >= n) break;
   }
 
-  // Break ties by earliest endpoint, as in the CPU implementation.
+  // Break ties by the earliest exclusive endpoint.
   cost[0][t] = best;
   start[0][t] = begin;
   length[0][t] = end;
@@ -81,10 +81,7 @@ __global__ void Align(const float* sim, const int* queries, const int* songs, in
     }
   }
   if (t == 0) {
-    double* dest = out + (q * gridDim.y + song) * 3;
-    dest[0] = cost[0][0];
-    dest[1] = start[0][0];
-    dest[2] = length[0][0];
+    out[q * gridDim.y + song] = {cost[0][0], double(start[0][0]), double(length[0][0])};
   }
 }
 

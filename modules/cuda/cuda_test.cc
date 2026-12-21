@@ -12,7 +12,12 @@
 namespace music_search {
 namespace {
 
-Metric Identity() { return {std::vector<float>(kDim, 0), std::vector<float>(kDim, 1), {}}; }
+Metric Identity() {
+  Metric metric{std::vector<float>(kDim, 0), std::vector<float>(kDim, 1),
+                std::vector<float>(kDim * kDim)};
+  for (int i = 0; i < kDim; ++i) metric.weights[i * kDim + i] = 1;
+  return metric;
+}
 
 float Value(const PackedFrame& frame, int d) {
   _Float16 scale;
@@ -48,13 +53,15 @@ TEST(Retrieval, FusesOffsetsAndPartialTail) {
   metric.weights.assign(kDim, 1);
   EXPECT_THROW({ SearchGpu invalid(metric); }, std::invalid_argument);
   metric.weights.clear();
+  EXPECT_THROW({ SearchGpu invalid(metric); }, std::invalid_argument);
+  metric = Identity();
   metric.stddev[0] = 0;
   EXPECT_THROW({ SearchGpu invalid(metric); }, std::invalid_argument);
 }
 
 TEST(Retrieval, UsesSignedNibblesAndIndependentScalesAfterDense) {
   auto metric = Identity();
-  metric.weights.resize(kDim * kDim);
+  metric.weights.assign(kDim * kDim, 0);
   metric.weights[0] = -7;
   metric.weights[1] = 3;
   metric.weights[64] = 0.01f;

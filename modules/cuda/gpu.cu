@@ -14,14 +14,9 @@ std::vector<Match> Dtw::Run(Blas& blas, const float* query, int count, const flo
 std::vector<Match> Dtw::Score(int count, const std::vector<int>& boundaries) {
   const int frames = boundaries.back(), songs = boundaries.size() - 1;
   offsets.Upload(boundaries.data(), boundaries.size());
-  std::vector<int> positions(count + 1);
-  for (int i = 0; i <= count; ++i) positions[i] = i * kFrames;
-  starts.Upload(positions.data(), positions.size());
   matches.Reserve(size_t(count) * songs);
-  static_assert(sizeof(Match) == 3 * sizeof(double));
-  Align<<<dim3(count, songs), kAlignmentThreads>>>(similarities.data(), starts.data(),
-                                                   offsets.data(), frames,
-                                                   reinterpret_cast<double*>(matches.data()));
+  Align<<<dim3(count, songs), kAlignmentThreads>>>(similarities.data(), offsets.data(), frames,
+                                                   matches.data());
   Check(cudaGetLastError());
   return matches.Download(size_t(count) * songs);
 }
@@ -50,7 +45,7 @@ __global__ void Normalize(float* values, const float* mean, const float* stddev,
 
 namespace {
 
-// Method C preserves the five one-second offsets and the original addition order.
+// Sum all windows covering the same time. Normalization cancels the averaging factor.
 __global__ void Merge(const float* views, float* sequence, int windows) {
   int frame = blockIdx.x;
   for (int i = threadIdx.x; i < kDim; i += kThreads) {
@@ -71,15 +66,12 @@ __global__ void Merge(const float* views, float* sequence, int windows) {
 
 struct SearchGpu::Impl {
   explicit Impl(const Metric& metric)
-      : mean(metric.mean),
-        stddev(metric.stddev),
-        weights(metric.weights),
-        weight_count(metric.weights.size()) {
+      : mean(metric.mean), stddev(metric.stddev), weights(metric.weights) {
     const auto finite = [](float x) { return std::isfinite(x); };
     if (!std::all_of(metric.mean.begin(), metric.mean.end(), finite) ||
         !std::all_of(metric.weights.begin(), metric.weights.end(), finite) ||
         metric.mean.size() != kDim || metric.stddev.size() != kDim ||
-        (weight_count != 0 && weight_count != kDim * kDim) ||
+        metric.weights.size() != kDim * kDim ||
         !std::all_of(metric.stddev.begin(), metric.stddev.end(),
                      [](float x) { return x > 0 && std::isfinite(x); })) {
       throw std::invalid_argument("Invalid metric");
@@ -92,13 +84,12 @@ struct SearchGpu::Impl {
     Check(cudaGetLastError());
   }
 
-  Buffer<float>& Transform(Buffer<float>& input, int rows) {
-    if (!weight_count) return input;
+  const float* Transform(const Buffer<float>& input, int rows) {
     transformed.Reserve(size_t(rows) * kDim);
     blas.Multiply(CUBLAS_OP_N, kDim, rows, weights.data(), input.data(), transformed.data());
     Normalize<<<rows, kThreads>>>(transformed.data(), nullptr, nullptr);
     Check(cudaGetLastError());
-    return transformed;
+    return transformed.data();
   }
 
   Blas blas;
@@ -107,7 +98,6 @@ struct SearchGpu::Impl {
   Buffer<PackedFrame> packed, gallery;
   Buffer<__half> tile, query;
   std::vector<int> offsets;
-  size_t weight_count;
   int frames = 0;
   int songs = 0;
 };
@@ -127,7 +117,7 @@ std::vector<PackedFrame> SearchGpu::Fuse(const std::vector<float>& views, int fr
   Check(cudaGetLastError());
   Normalize<<<frames, kThreads>>>(gpu.merged.data(), nullptr, nullptr);
   Check(cudaGetLastError());
-  Quantize(gpu.Transform(gpu.merged, frames).data(), frames, gpu.packed);
+  Quantize(gpu.Transform(gpu.merged, frames), frames, gpu.packed);
   return gpu.packed.Download(frames);
 }
 
@@ -163,7 +153,7 @@ std::vector<Match> SearchGpu::Search(const float* clips, int count) {
   }
   const int rows = count * kFrames;
   gpu.Standardize(clips, rows);
-  Quantize(gpu.Transform(gpu.raw, rows).data(), rows, gpu.packed);
+  Quantize(gpu.Transform(gpu.raw, rows), rows, gpu.packed);
   gpu.query.Reserve(size_t(rows) * kDim);
   Unpack<<<rows, kThreads>>>(gpu.packed.data(), gpu.query.data());
   Check(cudaGetLastError());

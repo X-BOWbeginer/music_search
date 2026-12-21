@@ -17,8 +17,7 @@
 namespace music_search {
 
 constexpr int kAlignmentThreads = 512;
-__global__ void Align(const float* sim, const int* queries, const int* songs, int stride,
-                      double* out);
+__global__ void Align(const float* sim, const int* songs, int stride, Match* out);
 
 inline void Check(cudaError_t status) {
   if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
@@ -105,7 +104,7 @@ class Blas {
 
 struct Dtw {
   Buffer<float> similarities;
-  Buffer<int> starts, offsets;
+  Buffer<int> offsets;
   Buffer<Match> matches;
   std::vector<Match> Score(int count, const std::vector<int>& boundaries);
   std::vector<Match> Run(Blas& blas, const float* query, int count, const float* gallery,
