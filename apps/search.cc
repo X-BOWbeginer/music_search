@@ -24,7 +24,7 @@ int main(int argc, char** argv) try {
 
   fs::path index, folder, output;
   fs::path model = "data/onnx/mert-l9-pool5.onnx";
-  fs::path features = "data/native/features";
+  fs::path features;
   std::string method = "pool5_int4";
   std::vector<std::string> audio;
   double start = 0;
@@ -33,11 +33,13 @@ int main(int argc, char** argv) try {
   for (auto* command : {build, search, benchmark}) {
     command->add_option("--database", index, "DuckDB library path");
   }
-  for (auto* command : {build, search}) {
+  for (auto* command : {build, search, benchmark}) {
     command->add_option("--model", model, "MERT layer 9 ONNX file")->capture_default_str();
   }
   for (auto* command : {build, benchmark}) {
-    command->add_option("--features", features, "Covers80 feature directory")
+    command
+        ->add_option("--features", features,
+                     "Covers80 feature directory (benchmark defaults to original MP3s)")
         ->capture_default_str();
   }
   build->add_option("--method", method, "Metric name or checkpoint.npz")->capture_default_str();
@@ -62,9 +64,10 @@ int main(int argc, char** argv) try {
                                    : fs::path("data/native") / (method + ".duckdb");
   }
   if (*build) {
+    if (features.empty()) features = "data/native/features";
     music_search::BuildIndex(index, method, features, folder, model, prune);
   } else if (*benchmark) {
-    auto m = music_search::BenchmarkCovers80(index, features, output);
+    auto m = music_search::BenchmarkCovers80(index, features, output, model);
     std::cout << "Queries " << m.queries << ", hits " << m.hits << std::fixed
               << std::setprecision(6) << ", R@1 " << m.recall1 << ", R@5 " << m.recall5 << ", R@10 "
               << m.recall10 << ", MRR " << m.mrr << '\n';

@@ -1,10 +1,12 @@
 #include <algorithm>
 #include <fstream>
 #include <iomanip>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "audio/encoder.h"
 #include "common/constants.h"
 #include "evaluation/covers80.h"
 #include "io/catalog.h"
@@ -16,8 +18,10 @@ namespace music_search {
 namespace fs = std::filesystem;
 
 Metrics BenchmarkCovers80(const fs::path& index_path, const fs::path& features,
-                          const fs::path& output) {
-  auto index = LoadIndex(index_path);
+                          const fs::path& output, const fs::path& model) {
+  auto index = LoadIndex(index_path, model);
+  std::unique_ptr<Encoder> encoder;
+  if (features.empty()) encoder = std::make_unique<Encoder>(model);
   const auto catalog = Catalog();
   if (index.tracks.size() != catalog.size()) throw std::runtime_error("Need a Covers80 index");
   for (size_t i = 0; i < catalog.size(); ++i) {
@@ -54,11 +58,16 @@ Metrics BenchmarkCovers80(const fs::path& index_path, const fs::path& features,
       auto pos = std::find(gallery.begin(), gallery.end(), target);
       if (pos == gallery.end()) throw std::runtime_error("Missing target " + target);
       size_t correct = pos - gallery.begin();
-      auto data = ReadNpz(features / (track.id + ".npz"), false);
-      auto& queries = data.values.at("queries");
       const auto count = track.offsets.size();
-      if (data.integers.at("offsets") != track.offsets || queries.size() != count * kElements) {
-        throw std::runtime_error("Mismatched query grid for " + track.id);
+      std::vector<float> queries;
+      if (encoder) {
+        const fs::path root = "data/audio/coversongs/covers32k";
+        queries = EncodeQueries(*encoder, ReadAudio(root / (track.name + ".mp3")), track);
+      } else {
+        auto data = ReadNpz(features / (track.id + ".npz"), false);
+        queries = std::move(data.values.at("queries"));
+        if (data.integers.at("offsets") != track.offsets || queries.size() != count * kElements)
+          throw std::runtime_error("Mismatched query grid for " + track.id);
       }
       auto matches = gpu.Search(queries.data(), count);
       for (size_t j = 0; j < count; ++j) {

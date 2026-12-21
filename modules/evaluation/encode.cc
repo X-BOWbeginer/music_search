@@ -13,6 +13,15 @@
 namespace music_search {
 namespace fs = std::filesystem;
 
+std::vector<float> EncodeQueries(Encoder& encoder, const Audio& audio, const Track& track) {
+  if (audio.rate != 16000) throw std::runtime_error("Expected the 16 kHz Covers80 release");
+  std::vector<float> queries(track.offsets.size() * kElements);
+  for (size_t i = 0; i < track.offsets.size(); ++i) {
+    encoder.Query(audio, track.offsets[i], queries.data() + i * kElements);
+  }
+  return queries;
+}
+
 void EncodeCovers80(const fs::path& input, const fs::path& output, const fs::path& model) {
   const auto tracks = Catalog();
   fs::create_directories(output);
@@ -31,12 +40,8 @@ void EncodeCovers80(const fs::path& input, const fs::path& output, const fs::pat
       continue;
     }
     auto audio = ReadAudio(input / (track.name + ".mp3"));
-    if (audio.rate != 16000) throw std::runtime_error("Expected the 16 kHz Covers80 release");
+    auto queries = EncodeQueries(encoder, audio, track);
     auto views = encoder.Views(audio);
-    std::vector<float> queries(track.offsets.size() * kElements);
-    for (size_t i = 0; i < track.offsets.size(); ++i) {
-      encoder.Query(audio, track.offsets[i], queries.data() + i * kElements);
-    }
     auto frames = audio.samples.size() * kFps / audio.rate;
     WriteFeatures(dest, views, frames, queries, track.offsets);
     auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start);

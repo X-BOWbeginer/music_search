@@ -1,0 +1,99 @@
+{
+  "dataset": "Covers80",
+  "querySeconds": 5,
+  "candidates": 80,
+  "seed": 42,
+  "trainingRecordings": 2400,
+  "trainingWorks": 116,
+  "trainBlocks": 115356,
+  "trainingWindows": "5 s non-overlapping",
+  "galleryHopSeconds": 1,
+  "layer": 9,
+  "pooling": 5,
+  "queryFrames": 75,
+  "dimensions": 1024,
+  "groupSize": 64,
+  "bytesPerFrame": 544,
+  "referenceCsv": "results/native/refit_all.csv",
+  "queries": 1600,
+  "reference": {
+    "hits": [
+      846,
+      1038,
+      1136
+    ],
+    "recalls": [
+      0.52875,
+      0.64875,
+      0.71
+    ],
+    "mrr": 0.5925920156711072
+  },
+  "current": {
+    "hits": [
+      920,
+      1096,
+      1199
+    ],
+    "recalls": [
+      0.575,
+      0.685,
+      0.749375
+    ],
+    "mrr": 0.6335741927874728
+  },
+  "paired95": [
+    [
+      0.030000000000000013,
+      0.06312500000000003
+    ],
+    [
+      0.018125000000000002,
+      0.05562500000000002
+    ],
+    [
+      0.021875000000000002,
+      0.058125000000000024
+    ],
+    [
+      0.027169685291730878,
+      0.05561500932202707
+    ]
+  ],
+  "worksLossTieWin": [
+    10,
+    26,
+    44
+  ],
+  "frames": 600658,
+  "vectorBytes": 326757952,
+  "dbBytes": 329003008,
+  "denseChanges": 1048576,
+  "shsFrames": 8651700,
+  "shsEligible": 112975,
+  "shsBytes": 4708834464,
+  "baseVec": 819867648,
+  "baseDb": 711471104,
+  "seconds": {
+    "shs": 1311.296,
+    "covers": 466.205,
+    "pack": 61.821,
+    "fit": 83.713,
+    "index": 69.835,
+    "benchmark": 11.296,
+    "liveBenchmark": 39.153
+  },
+  "sha256": {
+    "data/music.duckdb": "0209b860dde1883e7711adeaa4cdb3eae2627d99d17d9a3cec8914aabad39e4a",
+    "models/pool5_int4.npz": "65a4c03c78fcf636b3ab10ea423da77c668c17f2e107fb7fbb340d79ccb62490",
+    "data/onnx/mert-l9-pool5.onnx": "2f5acd4a9c29e892886f7f002081b667ce416f959e0b6a990f2daedf485d8a50",
+    "results/pool5_int4/rankings.csv": "8811460b2390f4262ce7ee8c104f233d5bfeaeb3acc1e33871c04330cd6377a8"
+  },
+  "paired95Order": [
+    "R@1",
+    "R@5",
+    "R@10",
+    "MRR"
+  ],
+  "paired95Method": "10,000 paired bootstrap samples over 80 works, seed 42"
+}
