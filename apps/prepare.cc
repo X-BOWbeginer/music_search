@@ -1,5 +1,3 @@
-#include <spdlog/spdlog.h>
-
 #include <chrono>
 #include <filesystem>
 #include <future>
@@ -9,6 +7,7 @@
 #include "audio/audio.h"
 #include "audio/encoder.h"
 #include "common/constants.h"
+#include "common/logging.h"
 #include "common/paths.h"
 #include "database/database.h"
 #include "io/npz.h"
@@ -38,7 +37,13 @@ void Prepare(const fs::path& corpus) {
   const fs::path output = paths::kShsRaw;
   fs::create_directories(output);
   std::set<std::string> expected;
-  for (const auto& track : ShsCatalog()) expected.insert(track.key);
+  for (const auto& track : ShsCatalog()) {
+    if (!fs::exists(output / (track.key + ".npz"))) expected.insert(track.key);
+  }
+  if (expected.empty()) {
+    spdlog::info("All SHS recordings are already encoded");
+    return;
+  }
   std::set<fs::path> shards;
   for (const auto& entry : fs::directory_iterator(corpus)) {
     if (entry.path().extension() == ".parquet") shards.insert(entry.path());
@@ -48,7 +53,8 @@ void Prepare(const fs::path& corpus) {
   auto start = std::chrono::steady_clock::now();
   int blocks = 0, eligible = 0, completed = 0;
   for (const auto& shard : shards) {
-    auto rows = db.AudioShard(shard);
+    if (expected.empty()) break;
+    auto rows = db.AudioShard(shard, expected);
     std::future<Audio> pending;
     std::string current;
     auto encode = [&] {
@@ -76,7 +82,6 @@ void Prepare(const fs::path& corpus) {
     };
     for (auto& row : rows) {
       if (!expected.erase(row[0])) continue;
-      if (fs::exists(output / (row[0] + ".npz"))) continue;
       auto next = std::async(std::launch::async, DecodeM4a, std::move(row[1]));
       encode();
       pending = std::move(next);
@@ -85,13 +90,14 @@ void Prepare(const fs::path& corpus) {
     encode();
   }
   if (!expected.empty()) throw std::runtime_error("Missing SHS key " + *expected.begin());
-  spdlog::info("Verified all 2400 inputs, {} newly encoded", completed);
+  spdlog::info("Encoded {} SHS recordings", completed);
 }
 
 }  // namespace
 }  // namespace music_search
 
 int main(int argc, char** argv) try {
+  music_search::InitLogging();
   if (argc != 2) throw std::invalid_argument("Usage: music_search_prepare SHS_PARQUET_DIRECTORY");
   music_search::Prepare(argv[1]);
   return 0;

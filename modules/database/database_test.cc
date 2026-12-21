@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <cstring>
+#include <filesystem>
 #include <stdexcept>
 #include <vector>
 
@@ -51,6 +52,20 @@ TEST(Database, RejectsInvalidCodesScalesAndDamagedBlobs) {
     EXPECT_THROW(db.ReadFrames({"song"}, {0, kFrames}, out), std::runtime_error);
     db.Query("ROLLBACK");
   }
+}
+
+TEST(Database, ReadsOnlySelectedAudioFromParquet) {
+  Database db(":memory:", Database::Mode::kReadWrite);
+  const std::filesystem::path shard = "test-shard.parquet";
+  db.Query(
+      "COPY (SELECT id, struct_pack(bytes := payload::BLOB) AS audio "
+      "FROM (VALUES ('1__0', 'selected'), ('2__1', ''), ('3__1', 'other')) "
+      "AS clips(id, payload)) TO 'test-shard.parquet' (FORMAT PARQUET)");
+  EXPECT_TRUE(db.AudioShard(shard, {}).empty());
+  EXPECT_TRUE(db.AudioShard(shard, {"missing"}).empty());
+  EXPECT_EQ(db.AudioShard(shard, {"1__0", "missing"}), (std::vector<Row>{{"1__0", "selected"}}));
+  EXPECT_THROW(db.AudioShard(shard, {"2__1"}), std::runtime_error);
+  std::filesystem::remove(shard);
 }
 
 TEST(Database, UsesBoundParametersAndRollsBackUncommittedUpdates) {

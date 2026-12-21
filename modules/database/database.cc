@@ -159,16 +159,25 @@ void Database::ReadFrames(const std::vector<std::string>& ids, const std::vector
   Validate(frames.data(), frames.size());
 }
 
-std::vector<Row> Database::AudioShard(const std::filesystem::path& path) {
+std::vector<Row> Database::AudioShard(const std::filesystem::path& path,
+                                      const std::set<std::string>& ids) {
+  if (ids.empty()) return {};
+  // Filter before DuckDB materializes the audio blobs in the query result.
+  std::string sql = "SELECT id, audio.bytes FROM read_parquet(?) WHERE id IN (";
+  Row params{path.string()};
+  for (const auto& id : ids) {
+    sql += params.size() == 1 ? "?" : ", ?";
+    params.push_back(id);
+  }
   Result result;
-  Run(connection_, "SELECT id, audio.bytes FROM read_parquet(?)", {path.string()}, result);
+  Run(connection_, sql + ")", params, result);
   std::vector<Row> records;
   for (idx_t i = 0; i < duckdb_row_count(&result.value); ++i) {
     std::unique_ptr<char, decltype(&duckdb_free)> id(duckdb_value_varchar(&result.value, 0, i),
                                                      duckdb_free);
     auto blob = duckdb_value_blob(&result.value, 1, i);
     std::unique_ptr<void, decltype(&duckdb_free)> owner(blob.data, duckdb_free);
-    if (!id || !blob.size) throw std::runtime_error("Invalid SHS audio");
+    if (!id || !blob.data || !blob.size) throw std::runtime_error("Invalid SHS audio");
     Row row;
     row.emplace_back(id.get());
     row.emplace_back(static_cast<const char*>(blob.data), blob.size);

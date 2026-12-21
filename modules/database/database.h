@@ -3,6 +3,7 @@
 #include <duckdb.h>
 
 #include <filesystem>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -23,7 +24,7 @@ class Database {
   std::vector<Row> Query(const std::string& sql, const Row& params = {});
   std::string Scalar(const std::string& sql, const Row& params = {});
   std::string FileHash(const std::filesystem::path& path);
-  std::vector<Row> AudioShard(const std::filesystem::path& path);
+  std::vector<Row> AudioShard(const std::filesystem::path& path, const std::set<std::string>& ids);
   void WriteFrames(const std::string& id, const std::vector<PackedFrame>& frames);
   void ReadFrames(const std::vector<std::string>& ids, const std::vector<int>& offsets,
                   std::vector<PackedFrame>& frames);
