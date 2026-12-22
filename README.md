@@ -1,12 +1,14 @@
 # music_search
 
-**English** · [简体中文](README.zh-CN.md)
+[![Linux or WSL 2](https://img.shields.io/badge/OS-Linux_%7C_WSL_2-E8B529?logo=linux&logoColor=FCC624)](#first-run) [![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus&logoColor=93C5FD)](https://github.com/X-BOWbeginer/music_search/blob/main/CMakeLists.txt) [![Docker Compose](https://img.shields.io/badge/Docker-Compose-1675C9?logo=docker&logoColor=60C4FF)](https://github.com/X-BOWbeginer/music_search/blob/main/compose.yaml) [![CUDA 12.8.1](https://img.shields.io/badge/CUDA-12.8.1-76B900?logo=nvidia&logoColor=9BE036)](https://github.com/X-BOWbeginer/music_search/blob/main/Dockerfile) [![ONNX Runtime 1.22.0](https://img.shields.io/badge/ONNX_Runtime-1.22.0-65549C?logo=onnx&logoColor=CCBDFF)](https://github.com/X-BOWbeginer/music_search/blob/main/cmake/OnnxRuntime.cmake) [![DuckDB 1.4.4](https://img.shields.io/badge/DuckDB-1.4.4-FFDB00?logo=duckdb&logoColor=FFDB00)](https://github.com/X-BOWbeginer/music_search/blob/main/cmake/Server.cmake) [![FFmpeg 8.1.4](https://img.shields.io/badge/FFmpeg-8.1.4-167D39?logo=ffmpeg&logoColor=82E7A6)](https://github.com/X-BOWbeginer/music_search/blob/main/cmake/FFmpeg.cmake)
+
+**English** · [简体中文](https://github.com/X-BOWbeginer/music_search/blob/main/README.zh-CN.md) · [README (PDF)](https://github.com/X-BOWbeginer/music_search/blob/main/README.pdf)
 
 Music Search uses five seconds of audio to retrieve other performances of the same song. It ranks the recordings in a library and estimates the start and end of the matching phrase in each one. The C++17 implementation builds and runs in Docker on Linux or WSL 2.
 
-[User guide — Run the web app](#user-guide) · [Developer guide — Open the Dev Container](#developer-guide)
+[User guide — Run the web app](#user-guide) · [Project structure](#project-structure) · [Developer guide — Open the Dev Container](#developer-guide)
 
-**Project report** · [English submission](FINAL_REPORT.md) · [简体中文](FINAL_REPORT.zh-CN.md)
+**Project report** · [English submission (PDF)](https://github.com/X-BOWbeginer/music_search/blob/main/output/pdf/final_report.pdf) · [简体中文 PDF](https://github.com/X-BOWbeginer/music_search/blob/main/output/pdf/final_report.zh-CN.pdf)
 
 ## User guide
 
@@ -17,7 +19,7 @@ Use a Linux or WSL 2 terminal. You need an x86-64 machine with an NVIDIA GPU and
 - **Linux** — Configure Docker with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
 - **WSL 2** — Enable [Docker Desktop’s WSL 2 backend](https://docs.docker.com/desktop/features/gpu/) and [integration with your distribution](https://docs.docker.com/desktop/features/wsl/). Keep the project in the Linux filesystem.
 
-If you already have the source, open the project root and skip the clone step.
+If you have `music_search.zip`, extract it, open the directory containing `Makefile` and skip the clone step. If you have repository access, you can also clone the source.
 
 ```bash
 git clone https://github.com/X-BOWbeginer/music_search.git
@@ -69,6 +71,25 @@ To back up your changes, stop the server and copy the entire `local/library/` di
 | `A complete, closed seed database is required` | Check `data/covers80/music.duckdb` and close any processes writing to it. |
 | `Model mismatch` | Use the ONNX file and Dense weights from the same bundle as the database. |
 
+## Project structure
+
+The [web client](https://github.com/X-BOWbeginer/music_search/blob/main/web/src/main.tsx) sends a clip to [POST /api/search](https://github.com/X-BOWbeginer/music_search/blob/main/modules/server/server.cc). The [search engine](https://github.com/X-BOWbeginer/music_search/blob/main/modules/retrieval/search.cc) returns ranked matches and timestamps.
+
+```text
+music_search/
+├── web/src/          # Record, trim and play audio
+├── apps/             # Server and command-line entry points
+└── modules/
+    ├── server/       # Handle HTTP requests
+    ├── audio/        # Decode audio and extract MERT features
+    ├── cuda/         # Align sequences on the GPU with DTW
+    ├── retrieval/    # Rank recordings and locate matches
+    ├── library/      # Import, edit and remove recordings
+    ├── database/     # Store metadata and features in DuckDB
+    ├── training/     # Learn retrieval weights from SHS
+    └── evaluation/   # Measure accuracy on Covers80
+```
+
 ## Developer guide
 
 ### 1. Develop in Docker
@@ -77,17 +98,17 @@ To back up your changes, stop the server and copy the entire `local/library/` di
 2. **In VS Code**, install the [Dev Containers extension](https://code.visualstudio.com/docs/devcontainers/create-dev-container) and open the repository from Linux or WSL 2. Press `Ctrl+Shift+P` and select **Dev Containers: Reopen in Container**.
 3. **In the container**, wait for the automatic `make build` to finish. Open the integrated terminal in `/workspace` and run `make test`. To try the web app, run `make serve` and open the forwarded port 8080 in your browser.
 
-The [Dev Container configuration](.devcontainer/devcontainer.json) opens the [Compose](compose.yaml) `dev` service. It configures C++ IntelliSense with `/workspace/build/docker/compile_commands.json` and forwards port 8080. The service mounts the project root at `/workspace`, so the editor and CMake see the same paths. Your source, build outputs, `data/` and `local/` stay in the host checkout.
+The [Dev Container configuration](https://github.com/X-BOWbeginer/music_search/blob/main/.devcontainer/devcontainer.json) opens the [Compose](https://github.com/X-BOWbeginer/music_search/blob/main/compose.yaml) `dev` service. It configures C++ IntelliSense with `/workspace/build/docker/compile_commands.json` and forwards port 8080. The service mounts the project root at `/workspace`, so the editor and CMake see the same paths. Your source, build outputs, `data/` and `local/` stay in the host checkout.
 
-The [development image](Dockerfile) includes Ubuntu 24.04, CUDA 12.8.1, cuDNN 9.7.1, GCC, CMake, Ninja, GDB, clang-format and Node.js. Docker, CMake and npm install the [third-party dependencies](#third-party-dependencies) during the first build.
+The [development image](https://github.com/X-BOWbeginer/music_search/blob/main/Dockerfile) includes Ubuntu 24.04, CUDA 12.8.1, cuDNN 9.7.1, GCC, CMake, Ninja, GDB, clang-format and Node.js. Docker, CMake and npm install the [third-party dependencies](#third-party-dependencies) during the first build.
 
 #### Commands in the Dev Container
 
-Run these commands in `/workspace`. Plain `make` builds the project. Run `make help` to see which [targets](Makefile) are available in each environment.
+Run these commands in `/workspace`. Plain `make` builds the project. Run `make help` to see which [targets](https://github.com/X-BOWbeginer/music_search/blob/main/Makefile) are available in each environment.
 
 | Command | Action |
 |---|---|
-| `make build` | Incrementally compile C++ and CUDA into `build/docker/` with the [dev preset](CMakePresets.json). |
+| `make build` | Incrementally compile C++ and CUDA into `build/docker/` with the [dev preset](https://github.com/X-BOWbeginer/music_search/blob/main/CMakePresets.json). |
 | `make clean` | Clean compiled targets while keeping downloaded dependencies and data. |
 | `make test` | Build the project and run CTest. |
 | `make serve` | Build only the web client and server, then start the app on port 8080 by default. |
@@ -105,7 +126,7 @@ Use a Linux or WSL 2 terminal in the project root. Plain `make` and `make help` 
 | `make image` | Build the development image. |
 | `make download` | Download and extract the models and sample library, overwriting matching files. You can also [install them manually](#first-run). |
 | `make serve` | Start the app in Docker. Set `PORT=8081` to change the host port. |
-| `make e2e` | Run the [browser tests](web/tests) against the running app with Playwright. |
+| `make e2e` | Run the [browser tests](https://github.com/X-BOWbeginer/music_search/tree/main/web/tests) against the running app with Playwright. |
 | `make package` | Package the models, index and 160 MP3s in `build/data.zip`. |
 | `make release` | Build the [deployment image](#3-build-a-deployment-image). |
 
@@ -187,7 +208,7 @@ Only new recordings go through MERT. After each import batch the server prepares
 
 Use the same `mert-l9-pool5.onnx` across supported GPUs. The file contains the model graph and weights in standard ONNX format (opset 17). [ONNX Runtime](https://onnxruntime.ai/docs/execution-providers/) selects the implementation of each operation for the available hardware.
 
-The current search application requires an NVIDIA GPU. The [encoder](modules/audio/encoder.cc) uses the [CUDA execution provider](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html), and the [DTW search](modules/cuda) uses CUDA kernels. When switching GPU architectures, keep the model file. Use a deployment image that supports the target GPU or rebuild the development binaries with `make clean && make build` on the new machine.
+The current search application requires an NVIDIA GPU. The [encoder](https://github.com/X-BOWbeginer/music_search/blob/main/modules/audio/encoder.cc) uses the [CUDA execution provider](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html), and the [DTW search](https://github.com/X-BOWbeginer/music_search/tree/main/modules/cuda) uses CUDA kernels. When switching GPU architectures, keep the model file. Use a deployment image that supports the target GPU or rebuild the development binaries with `make clean && make build` on the new machine.
 
 #### Encoder format
 
@@ -195,7 +216,7 @@ The ONNX encoder contains the first nine transformer layers of [MERT-v1-330M by 
 
 ### 3. Build a deployment image
 
-Run these commands **on the host** when preparing a release. The [deployment image](Dockerfile) contains `music_search_server`, the `music_search` CLI, runtime libraries, the two Covers80 manifests and the web client. Use the Dev Container for feature extraction and training. Mount `data/` read-only and give the server write access to `local/library/`. Stop any other server using that working directory first.
+Run these commands **on the host** when preparing a release. The [deployment image](https://github.com/X-BOWbeginer/music_search/blob/main/Dockerfile) contains `music_search_server`, the `music_search` CLI, runtime libraries, the two Covers80 manifests and the web client. Use the Dev Container for feature extraction and training. Mount `data/` read-only and give the server write access to `local/library/`. Stop any other server using that working directory first.
 
 ```bash
 make release
@@ -211,7 +232,7 @@ The deployment build targets multiple GPU architectures because the image builde
 
 ### 4. Run the Covers80 benchmark
 
-Run the benchmark **in the Dev Container**. The bundle contains the complete search index and the MP3s used for the benchmark. The [catalog](assets/covers80.csv) selects 160 recordings and the [query manifest](assets/queries.csv) fixes each five-second excerpt.
+Run the benchmark **in the Dev Container**. The bundle contains the complete search index and the MP3s used for the benchmark. The [catalog](https://github.com/X-BOWbeginer/music_search/blob/main/assets/covers80.csv) selects 160 recordings and the [query manifest](https://github.com/X-BOWbeginer/music_search/blob/main/assets/queries.csv) fixes each five-second excerpt.
 
 ```bash
 make benchmark
@@ -219,11 +240,11 @@ make benchmark
 
 `make benchmark` encodes the five-second queries directly from the original MP3s. It prints aggregate metrics and overwrites `build/rankings.csv`. To rebuild the index for research, run `music_search_encode` to cache only the reference windows in `local/research/covers80/features/`, then `music_search build` to write `local/research/covers80/music.duckdb`. Evaluate this copy with `music_search benchmark --database local/research/covers80/music.duckdb`.
 
-Each of the 1,600 queries searches 80 recordings. The correct version ranked first for **927 queries** and in the top ten for **1,197**. See the [project report](FINAL_REPORT.md#52-results-for-five-second-queries) for the comparison.
+Each of the 1,600 queries searches 80 recordings. The correct version ranked first for **927 queries** and in the top ten for **1,197**. See [Section 5.2 of the project report](https://github.com/X-BOWbeginer/music_search/blob/main/output/pdf/final_report.pdf) for the comparison.
 
 ### 5. Refit the Dense metric
 
-To refit the retrieval weights, work **in the Dev Container**. After installing the data bundle, put the 52 `test-*-of-00052.parquet` files from [SHS100K-A2A / corpus](https://huggingface.co/datasets/Wissam42/SHS100K-A2A/tree/main/corpus) directly in `local/research/shs/corpus/` (about 24.7 GB). Only the `corpus` directory is needed. The [manifest](assets/shs_split.csv) selects 2,400 recordings, including works whose titles may overlap Covers80. MERT stays frozen.
+To refit the retrieval weights, work **in the Dev Container**. After installing the data bundle, put the 52 `test-*-of-00052.parquet` files from [SHS100K-A2A / corpus](https://huggingface.co/datasets/Wissam42/SHS100K-A2A/tree/main/corpus) directly in `local/research/shs/corpus/` (about 24.7 GB). Only the `corpus` directory is needed. The [manifest](https://github.com/X-BOWbeginer/music_search/blob/main/assets/shs_split.csv) selects 2,400 recordings, including works whose titles may overlap Covers80. MERT stays frozen.
 
 ```bash
 make prepare
@@ -247,14 +268,14 @@ music_search benchmark --database local/research/covers80/refit.duckdb --output 
 
 #### C++ and CUDA
 
-The [Dockerfile](Dockerfile) supplies the GPU runtime and Ubuntu 24.04 libraries. System libraries without a listed version use the package version available when the image is built. [CMake](cmake/Dependencies.cmake) fetches source dependencies by Git release tag and uses prebuilt Linux libraries for [DuckDB](cmake/Server.cmake) and [ONNX Runtime GPU](cmake/OnnxRuntime.cmake) by default.
+The [Dockerfile](https://github.com/X-BOWbeginer/music_search/blob/main/Dockerfile) supplies the GPU runtime and Ubuntu 24.04 libraries. System libraries without a listed version use the package version available when the image is built. [CMake](https://github.com/X-BOWbeginer/music_search/blob/main/cmake/Dependencies.cmake) fetches source dependencies by Git release tag and uses prebuilt Linux libraries for [DuckDB](https://github.com/X-BOWbeginer/music_search/blob/main/cmake/Server.cmake) and [ONNX Runtime GPU](https://github.com/X-BOWbeginer/music_search/blob/main/cmake/OnnxRuntime.cmake) by default.
 
 | Library and version | Use in this project |
 |---|---|
 | ONNX Runtime GPU 1.22.0 | Runs the MERT encoder with the CUDA execution provider. |
-| CUDA Runtime, cuBLAS (CUDA 12.8.1) | Manage GPU memory and multiply matrices for training and frame similarity. The project implements [subsequence DTW](modules/cuda/alignment.cu) in CUDA. |
+| CUDA Runtime, cuBLAS (CUDA 12.8.1) | Manage GPU memory and multiply matrices for training and frame similarity. The project implements [subsequence DTW](https://github.com/X-BOWbeginer/music_search/blob/main/modules/cuda/alignment.cu) in CUDA. |
 | cuDNN 9.7.1.26 | Provides neural network operations for ONNX Runtime on the GPU. |
-| [FFmpeg n8.1.4](cmake/FFmpeg.cmake) | Decodes audio, reads metadata and resamples audio for search, library imports and training. |
+| [FFmpeg n8.1.4](https://github.com/X-BOWbeginer/music_search/blob/main/cmake/FFmpeg.cmake) | Decodes audio, reads metadata and resamples audio for search, library imports and training. |
 | DuckDB 1.4.4 | Stores recording metadata and frame vectors. The offline importer also uses it to read Parquet files. |
 | libarchive | Reads and writes the ZIP containers used by NPZ weights and feature files. |
 | zlib (`zlib1g`) | Provides compression support in the deployment image. |
@@ -265,7 +286,7 @@ The [Dockerfile](Dockerfile) supplies the GPU runtime and Ubuntu 24.04 libraries
 
 #### Web client and browser tests
 
-The frontend builds with Node.js 22. This table lists the direct dependencies in [package.json](web/package.json). The [lockfile](web/package-lock.json) also records the versions of transitive dependencies.
+The frontend builds with Node.js 22. This table lists the direct dependencies in [package.json](https://github.com/X-BOWbeginer/music_search/blob/main/web/package.json). The [lockfile](https://github.com/X-BOWbeginer/music_search/blob/main/web/package-lock.json) also records the versions of transitive dependencies.
 
 | Library and version | Use in this project |
 |---|---|
@@ -277,20 +298,3 @@ The frontend builds with Node.js 22. This table lists the direct dependencies in
 | `typescript` 5.9.3, `vite` 7.3.5 | Type-check the client and build static web assets. |
 | `@types/react` 18.3.27, `@types/react-dom` 18.3.7, `@types/audiobuffer-to-wav` 1.0.4 | Supply TypeScript declarations during development. |
 | `@playwright/test` 1.56.1 | Runs the browser tests with `make e2e`. |
-
-### Source map
-
-The [command-line programs](apps) and [web app](web) are the entry points. Each C++ module keeps its headers, implementation, CMake target and any unit tests together. For example, [audio](modules/audio) contains `audio.h`, `audio.cc` and `audio_test.cc`. Run `make test` to check the modules and the [CLI](apps/tests.cmake).
-
-| Module | Responsibility |
-|---|---|
-| [audio](modules/audio) | Decode audio, resample it and run the MERT encoder. |
-| [retrieval](modules/retrieval) | Build the index, rank recordings and estimate match intervals. |
-| [cuda](modules/cuda) | Fuse overlapping windows and align frame sequences on the GPU. |
-| [database](modules/database) | Read and write recordings and frame vectors in DuckDB. |
-| [library](modules/library) | Manage working copies, imports, recording edits, file cleanup and resets. |
-| [server](modules/server) | Serve the web app, library API, search and audio playback. |
-| [io](modules/io) | Read catalogs and exchange features and weights in NPZ files. |
-| [training](modules/training) | Sample SHS recordings and train the similarity metric. |
-| [evaluation](modules/evaluation) | Evaluate five-second Covers80 queries and write their rankings. |
-| [common](modules/common) | Share feature dimensions, metric parameters and logging setup. |

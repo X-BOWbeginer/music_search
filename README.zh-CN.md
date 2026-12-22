@@ -1,12 +1,14 @@
 # music_search
 
-[English](README.md) · **简体中文**
+[![Linux or WSL 2](https://img.shields.io/badge/OS-Linux_%7C_WSL_2-E8B529?logo=linux&logoColor=FCC624)](#首次使用) [![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus&logoColor=93C5FD)](https://github.com/X-BOWbeginer/music_search/blob/main/CMakeLists.txt) [![Docker Compose](https://img.shields.io/badge/Docker-Compose-1675C9?logo=docker&logoColor=60C4FF)](https://github.com/X-BOWbeginer/music_search/blob/main/compose.yaml) [![CUDA 12.8.1](https://img.shields.io/badge/CUDA-12.8.1-76B900?logo=nvidia&logoColor=9BE036)](https://github.com/X-BOWbeginer/music_search/blob/main/Dockerfile) [![ONNX Runtime 1.22.0](https://img.shields.io/badge/ONNX_Runtime-1.22.0-65549C?logo=onnx&logoColor=CCBDFF)](https://github.com/X-BOWbeginer/music_search/blob/main/cmake/OnnxRuntime.cmake) [![DuckDB 1.4.4](https://img.shields.io/badge/DuckDB-1.4.4-FFDB00?logo=duckdb&logoColor=FFDB00)](https://github.com/X-BOWbeginer/music_search/blob/main/cmake/Server.cmake) [![FFmpeg 8.1.4](https://img.shields.io/badge/FFmpeg-8.1.4-167D39?logo=ffmpeg&logoColor=82E7A6)](https://github.com/X-BOWbeginer/music_search/blob/main/cmake/FFmpeg.cmake)
+
+[English](https://github.com/X-BOWbeginer/music_search/blob/main/README.md) · **简体中文** · [README（PDF）](https://github.com/X-BOWbeginer/music_search/blob/main/README.zh-CN.pdf)
 
 给出一段五秒的录音，系统会按相似度列出曲库中的候选录音，并标出每条录音里最匹配的播放区间。项目使用 C++17 编写，通过 Docker 在 Linux 或 WSL 2 上编译和运行。
 
-[用户指南 · 启动网页](#用户指南)　[开发者指南 · 进入开发容器](#开发者指南)
+[用户指南 · 启动网页](#用户指南)　[项目结构](#项目结构)　[开发者指南 · 进入开发容器](#开发者指南)
 
-**项目报告** · [简体中文](FINAL_REPORT.zh-CN.md) · [英文提交版](FINAL_REPORT.md)
+**项目报告** · [简体中文 PDF](https://github.com/X-BOWbeginer/music_search/blob/main/output/pdf/final_report.zh-CN.pdf) · [英文提交版 PDF](https://github.com/X-BOWbeginer/music_search/blob/main/output/pdf/final_report.pdf)
 
 ## 用户指南
 
@@ -17,7 +19,7 @@
 - **Linux** 用户请用 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) 配置 Docker 的 GPU 支持。
 - **WSL 2** 用户请启用 [Docker Desktop 的 WSL 2 后端](https://docs.docker.com/desktop/features/gpu/)，为所用发行版开启 [WSL 集成](https://docs.docker.com/desktop/features/wsl/)，将项目放在 Linux 文件系统中。
 
-已有源码时，直接进入项目根目录，跳过下面的克隆步骤。
+拿到 `music_search.zip` 后，先解压并进入包含 `Makefile` 的目录，跳过克隆步骤。有仓库访问权限时，也可以直接克隆源码。
 
 ```bash
 git clone https://github.com/X-BOWbeginer/music_search.git
@@ -69,6 +71,25 @@ make serve
 | `A complete, closed seed database is required` | 检查 `data/covers80/music.duckdb`，关闭正在写入该文件的进程。 |
 | `Model mismatch` | 使用与数据库来自同一压缩包的 ONNX 模型和 Dense 权重。 |
 
+## 项目结构
+
+[前端](https://github.com/X-BOWbeginer/music_search/blob/main/web/src/main.tsx)通过 [POST /api/search](https://github.com/X-BOWbeginer/music_search/blob/main/modules/server/server.cc) 提交五秒音频，[检索引擎](https://github.com/X-BOWbeginer/music_search/blob/main/modules/retrieval/search.cc)返回录音排名和匹配区间。
+
+```text
+music_search/
+├── web/src/          # 录音、选段与试听
+├── apps/             # 服务端和命令行入口
+└── modules/
+    ├── server/       # 处理 HTTP 请求
+    ├── audio/        # 音频解码与 MERT 特征提取
+    ├── cuda/         # 在 GPU 上用 DTW 对齐片段
+    ├── retrieval/    # 录音排序与匹配片段定位
+    ├── library/      # 导入、编辑和删除录音
+    ├── database/     # 用 DuckDB 保存曲目信息和特征
+    ├── training/     # 用 SHS 训练检索权重
+    └── evaluation/   # 在 Covers80 上评测检索准确率
+```
+
 ## 开发者指南
 
 ### 1. 在 Docker 中开发
@@ -77,17 +98,17 @@ make serve
 2. **在 VS Code 中**，安装 [Dev Containers 扩展](https://code.visualstudio.com/docs/devcontainers/create-dev-container)，打开 Linux 或 WSL 2 下的项目目录。按 `Ctrl+Shift+P`，选择 **Dev Containers: Reopen in Container**。
 3. **进入开发容器后**，等待自动执行的 `make build` 完成。在 VS Code 集成终端的 `/workspace` 下运行 `make test`。要调试网页，运行 `make serve`，通过转发的 8080 端口访问应用。
 
-[开发容器配置](.devcontainer/devcontainer.json) 使用 [Compose](compose.yaml) 的 `dev` 服务，自动转发 8080 端口，并让 C++ IntelliSense 读取 `/workspace/build/docker/compile_commands.json`。项目根目录挂载到 `/workspace`，编辑器和 CMake 使用相同的路径。源码、编译产物、`data/` 和 `local/` 都保留在宿主机的项目目录中。
+[开发容器配置](https://github.com/X-BOWbeginer/music_search/blob/main/.devcontainer/devcontainer.json) 使用 [Compose](https://github.com/X-BOWbeginer/music_search/blob/main/compose.yaml) 的 `dev` 服务，自动转发 8080 端口，并让 C++ IntelliSense 读取 `/workspace/build/docker/compile_commands.json`。项目根目录挂载到 `/workspace`，编辑器和 CMake 使用相同的路径。源码、编译产物、`data/` 和 `local/` 都保留在宿主机的项目目录中。
 
-[开发镜像](Dockerfile) 包含 Ubuntu 24.04、CUDA 12.8.1、cuDNN 9.7.1、GCC、CMake、Ninja、GDB、clang-format 和 Node.js。首次构建时，Docker、CMake 和 npm 会自动安装[第三方依赖](#第三方依赖)。
+[开发镜像](https://github.com/X-BOWbeginer/music_search/blob/main/Dockerfile) 包含 Ubuntu 24.04、CUDA 12.8.1、cuDNN 9.7.1、GCC、CMake、Ninja、GDB、clang-format 和 Node.js。首次构建时，Docker、CMake 和 npm 会自动安装[第三方依赖](#第三方依赖)。
 
 #### 容器内的常用命令
 
-在开发容器的 `/workspace` 中运行以下命令。直接运行 `make` 即可编译，`make help` 列出[各环境可用的命令](Makefile)。
+在开发容器的 `/workspace` 中运行以下命令。直接运行 `make` 即可编译，`make help` 列出[各环境可用的命令](https://github.com/X-BOWbeginer/music_search/blob/main/Makefile)。
 
 | 命令 | 用途 |
 |---|---|
-| `make build` | 用 [CMake 开发预设](CMakePresets.json) 增量编译 C++ 和 CUDA 代码，输出到 `build/docker/`。 |
+| `make build` | 用 [CMake 开发预设](https://github.com/X-BOWbeginer/music_search/blob/main/CMakePresets.json) 增量编译 C++ 和 CUDA 代码，输出到 `build/docker/`。 |
 | `make clean` | 清理编译产物，保留已下载的依赖和数据。 |
 | `make test` | 编译并运行 CTest。 |
 | `make serve` | 构建前后端并启动服务，默认端口为 8080。 |
@@ -105,7 +126,7 @@ make serve
 | `make image` | 构建开发镜像。 |
 | `make download` | 下载并解压模型和示例曲库，覆盖同名文件。也可[手动下载](#首次使用)。 |
 | `make serve` | 启动容器并在本机提供网页服务，可用 `PORT=8081` 修改宿主机端口。 |
-| `make e2e` | 用 Playwright 对已启动的应用运行[浏览器测试](web/tests)。 |
+| `make e2e` | 用 Playwright 对已启动的应用运行[浏览器测试](https://github.com/X-BOWbeginer/music_search/tree/main/web/tests)。 |
 | `make package` | 将模型、索引和 160 条 MP3 打包为 `build/data.zip`。 |
 | `make release` | 构建[部署镜像](#3-构建部署镜像)。 |
 
@@ -152,13 +173,13 @@ music_search search data/covers80/audio/A_Whiter_Shade_Of_Pale/annie_lennox+Medu
 
 #### 本地 HTTP API
 
-在开发容器中运行 `make serve`，通过 VS Code 转发的端口在宿主机上用 `curl --fail http://127.0.0.1:8080/api/health` 检查服务状态。设置 `SPDLOG_LEVEL=debug` 可以查看编码与匹配耗时。完整接口见[英文版 HTTP API](README.md#local-http-api)。
+在开发容器中运行 `make serve`，通过 VS Code 转发的端口在宿主机上用 `curl --fail http://127.0.0.1:8080/api/health` 检查服务状态。设置 `SPDLOG_LEVEL=debug` 可以查看编码与匹配耗时。完整接口见[英文版 HTTP API](https://github.com/X-BOWbeginer/music_search/blob/main/README.md#local-http-api)。
 
 #### GPU 兼容性
 
 不同型号的受支持 GPU 可以共用同一份 `mert-l9-pool5.onnx`。文件使用标准 ONNX 格式（opset 17）保存模型的计算图和权重。[ONNX Runtime](https://onnxruntime.ai/docs/execution-providers/) 会根据可用硬件选择各个算子的实现。
 
-当前搜索程序需要 NVIDIA GPU。[音频编码器](modules/audio/encoder.cc) 使用 [CUDA 执行提供程序](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html)，[DTW 检索](modules/cuda)也使用 CUDA 内核。更换 GPU 架构时，保留原来的模型文件即可。部署时选用覆盖目标 GPU 架构的镜像，开发时可在新机器上运行 `make clean && make build` 重新编译。
+当前搜索程序需要 NVIDIA GPU。[音频编码器](https://github.com/X-BOWbeginer/music_search/blob/main/modules/audio/encoder.cc) 使用 [CUDA 执行提供程序](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html)，[DTW 检索](https://github.com/X-BOWbeginer/music_search/tree/main/modules/cuda)也使用 CUDA 内核。更换 GPU 架构时，保留原来的模型文件即可。部署时选用覆盖目标 GPU 架构的镜像，开发时可在新机器上运行 `make clean && make build` 重新编译。
 
 #### 编码器格式
 
@@ -166,7 +187,7 @@ ONNX 编码器包含 [Li 等人发布的 MERT-v1-330M](https://huggingface.co/m-
 
 ### 3. 构建部署镜像
 
-需要发布时，在**宿主机**上执行下面的命令。[部署镜像](Dockerfile)包含 `music_search_server`、`music_search`、运行库、Covers80 清单和网页。将 `data/` 只读挂载，给 `local/library/` 保留写权限。先停掉使用同一工作目录的其他服务。
+需要发布时，在**宿主机**上执行下面的命令。[部署镜像](https://github.com/X-BOWbeginer/music_search/blob/main/Dockerfile)包含 `music_search_server`、`music_search`、运行库、Covers80 清单和网页。将 `data/` 只读挂载，给 `local/library/` 保留写权限。先停掉使用同一工作目录的其他服务。
 
 ```bash
 make release
@@ -182,7 +203,7 @@ docker run --rm --gpus all --user "$(id -u):$(id -g)" \
 
 ### 4. 运行 Covers80 基准测试
 
-在**开发容器**中运行基准测试。数据包已经包含完整索引与 MP3。[录音清单](assets/covers80.csv)指定 160 条录音，[查询清单](assets/queries.csv)指定五秒片段的位置。安装后只需执行一条命令。
+在**开发容器**中运行基准测试。数据包已经包含完整索引与 MP3。[录音清单](https://github.com/X-BOWbeginer/music_search/blob/main/assets/covers80.csv)指定 160 条录音，[查询清单](https://github.com/X-BOWbeginer/music_search/blob/main/assets/queries.csv)指定五秒片段的位置。安装后只需执行一条命令。
 
 ```bash
 make benchmark
@@ -190,11 +211,11 @@ make benchmark
 
 `make benchmark` 会显示汇总指标并覆盖 `build/rankings.csv`。若要重新建库，先用 `music_search_encode` 将曲库录音的窗口特征写入 `local/research/covers80/features/`，再用 `music_search build` 生成 `local/research/covers80/music.duckdb`。用 `music_search benchmark --database local/research/covers80/music.duckdb` 评测新库。
 
-每条查询搜索 80 条候选录音。在 1,600 条查询中，正确版本有 **927 次**排在首位，**1,197 次**进入前十。详见[项目报告](FINAL_REPORT.zh-CN.md)。
+每条查询搜索 80 条候选录音。在 1,600 条查询中，正确版本有 **927 次**排在首位，**1,197 次**进入前十。详见[项目报告第 5.2 节](https://github.com/X-BOWbeginer/music_search/blob/main/output/pdf/final_report.zh-CN.pdf)。
 
 ### 5. 重新训练 Dense 度量
 
-需要重新训练检索权重时，在**开发容器**中完成以下步骤。安装数据包后，将 [SHS100K-A2A 的 corpus 目录](https://huggingface.co/datasets/Wissam42/SHS100K-A2A/tree/main/corpus)下的 52 个 `test-*-of-00052.parquet` 文件直接放在 `local/research/shs/corpus/` 中，合计约 24.7 GB。只需下载 `corpus`。训练使用[清单](assets/shs_split.csv)中的 2,400 条录音，其中可能包含与 Covers80 同名的作品。MERT 保持冻结，线性变换从单位矩阵开始训练。
+需要重新训练检索权重时，在**开发容器**中完成以下步骤。安装数据包后，将 [SHS100K-A2A 的 corpus 目录](https://huggingface.co/datasets/Wissam42/SHS100K-A2A/tree/main/corpus)下的 52 个 `test-*-of-00052.parquet` 文件直接放在 `local/research/shs/corpus/` 中，合计约 24.7 GB。只需下载 `corpus`。训练使用[清单](https://github.com/X-BOWbeginer/music_search/blob/main/assets/shs_split.csv)中的 2,400 条录音，其中可能包含与 Covers80 同名的作品。MERT 保持冻结，线性变换从单位矩阵开始训练。
 
 ```bash
 make prepare
@@ -218,14 +239,14 @@ music_search benchmark --database local/research/covers80/refit.duckdb --output 
 
 #### C++ 与 CUDA
 
-[Dockerfile](Dockerfile) 提供 GPU 运行环境和 Ubuntu 24.04 系统库。下表中未标版本的系统库使用镜像构建时安装的版本。[CMake](cmake/Dependencies.cmake) 按 Git 版本标签获取源码，[DuckDB](cmake/Server.cmake) 和 [ONNX Runtime GPU](cmake/OnnxRuntime.cmake) 默认使用 Linux 预编译库。
+[Dockerfile](https://github.com/X-BOWbeginer/music_search/blob/main/Dockerfile) 提供 GPU 运行环境和 Ubuntu 24.04 系统库。下表中未标版本的系统库使用镜像构建时安装的版本。[CMake](https://github.com/X-BOWbeginer/music_search/blob/main/cmake/Dependencies.cmake) 按 Git 版本标签获取源码，[DuckDB](https://github.com/X-BOWbeginer/music_search/blob/main/cmake/Server.cmake) 和 [ONNX Runtime GPU](https://github.com/X-BOWbeginer/music_search/blob/main/cmake/OnnxRuntime.cmake) 默认使用 Linux 预编译库。
 
 | 库与版本 | 项目中的用途 |
 |---|---|
 | ONNX Runtime GPU 1.22.0 | 通过 CUDA 后端运行 MERT 编码器。 |
-| CUDA Runtime、cuBLAS（CUDA 12.8.1） | 管理显存，执行训练和帧间相似度计算所需的矩阵乘法。[子序列 DTW](modules/cuda/alignment.cu) 由项目自行编写的 CUDA 内核实现。 |
+| CUDA Runtime、cuBLAS（CUDA 12.8.1） | 管理显存，执行训练和帧间相似度计算所需的矩阵乘法。[子序列 DTW](https://github.com/X-BOWbeginer/music_search/blob/main/modules/cuda/alignment.cu) 由项目自行编写的 CUDA 内核实现。 |
 | cuDNN 9.7.1.26 | 为 ONNX Runtime 的 GPU 推理提供神经网络算子。 |
-| [FFmpeg n8.1.4](cmake/FFmpeg.cmake) | 解码音频、读取元数据，为搜索、曲库导入和训练重采样。 |
+| [FFmpeg n8.1.4](https://github.com/X-BOWbeginer/music_search/blob/main/cmake/FFmpeg.cmake) | 解码音频、读取元数据，为搜索、曲库导入和训练重采样。 |
 | DuckDB 1.4.4 | 存储录音元数据和帧向量，离线导入时还用于读取 Parquet 文件。 |
 | libarchive | 读写 NPZ 权重和特征文件的 ZIP 容器。 |
 | zlib (`zlib1g`) | 为部署镜像中的运行库提供压缩支持。 |
@@ -236,7 +257,7 @@ music_search benchmark --database local/research/covers80/refit.duckdb --output 
 
 #### 网页与浏览器测试
 
-前端使用 Node.js 22 构建。下表列出 [package.json](web/package.json) 中的全部直接依赖。包括间接依赖在内的完整版本清单见 [package-lock.json](web/package-lock.json)。
+前端使用 Node.js 22 构建。下表列出 [package.json](https://github.com/X-BOWbeginer/music_search/blob/main/web/package.json) 中的全部直接依赖。包括间接依赖在内的完整版本清单见 [package-lock.json](https://github.com/X-BOWbeginer/music_search/blob/main/web/package-lock.json)。
 
 | 库与版本 | 项目中的用途 |
 |---|---|
@@ -248,7 +269,3 @@ music_search benchmark --database local/research/covers80/refit.duckdb --output 
 | `typescript` 5.9.3、`vite` 7.3.5 | 检查前端类型并构建静态网页资源。 |
 | `@types/react` 18.3.27、`@types/react-dom` 18.3.7、`@types/audiobuffer-to-wav` 1.0.4 | 开发时提供 TypeScript 类型声明。 |
 | `@playwright/test` 1.56.1 | 通过 `make e2e` 运行浏览器端到端测试。 |
-
-### 源码导览
-
-[命令行程序](apps)调用[各模块的 C++ 接口](modules)。主要实现按功能划分为[音频编码](modules/audio)、[文件格式](modules/io)、[CUDA 内核](modules/cuda)、[检索](modules/retrieval)、[训练](modules/training)和[评测](modules/evaluation)。[单元测试](modules)与各模块的实现放在一起。
